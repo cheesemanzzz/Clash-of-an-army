@@ -9,7 +9,7 @@ body{margin:0;overflow:hidden;background:#111;font:18px Georgia,serif}
 button{font:inherit;padding:8px 16px}
 </style></head><body>
 <div id="bar"><div>Class <select id="cls"></select> Room <input id="room" size="8" placeholder="code">
-<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div><div><b>Version 10: great hall</b></div>
+<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div><div><b>Version 11: village hub</b></div>
 <button id="vr" disabled>Checking VR…</button>
 <div>VR: hold grips and swing arms to run, hold B for settings. Desktop: WASD, Q/E turn, click swing, Space block, R restart.</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -60,12 +60,16 @@ for(let i=0;i<8;i++){
 }
 const ring=add(new T.CylinderGeometry(1,1,.8,64,1,true),new T.MeshBasicMaterial({color:0xff6a14,transparent:true,opacity:.6,side:T.DoubleSide}),0,.4,0);
 
+const brass=M(0xc9a23c),leather=M(0x5a2a1a),cloth=M(0xa01c2b),steel=M(0xe4ecf2);brass.metalness=steel.metalness=.7;brass.roughness=steel.roughness=.3;
 function sword(){
   const g=new T.Group();
   add(box(.045,.012,.72),iron,0,0,-.46,g);
   add(new T.ConeGeometry(.0225,.09,4),iron,0,0,-.865,g).rotation.x=-Math.PI/2;
   add(box(.22,.03,.035),iron,0,0,-.09,g);add(box(.032,.032,.17),dark,0,0,0,g);
-  add(ball(.028),iron,0,0,.11,g);
+  add(ball(.03),brass,0,0,.11,g);add(ball(.013),cloth,0,.026,.11,g);
+  add(box(.012,.016,.62),steel,0,0,-.43,g);
+  [-.11,.11].forEach(x=>add(ball(.025),brass,x,0,-.09,g));
+  [-.055,-.02,.015,.05].forEach(z=>add(box(.038,.038,.012),leather,0,0,z,g));
   return g;
 }
 const mine=sword(),flat=new T.Group();camera.add(flat);flat.add(mine);
@@ -246,6 +250,9 @@ function setMap(){
 }
 const myShield=new T.Group();camera.add(myShield);myShield.position.set(-.3,-.35,-.55);
 add(cyl(.26,.26,.04),wood,0,0,0,myShield).rotation.x=Math.PI/2;add(ball(.07),iron,0,0,-.03,myShield);
+add(new T.TorusGeometry(.26,.018,8,28),iron,0,0,-.02,myShield);
+add(box(.07,.46,.01),cloth,0,0,-.024,myShield);add(box(.46,.07,.01),cloth,0,0,-.025,myShield);
+for(let i=0;i<8;i++)add(ball(.016),brass,Math.sin(i*.785)*.22,Math.cos(i*.785)*.22,-.028,myShield);
 const WEAPONS={"Sword+Shield":{dmg:.85,from:.2,to:.89},Sword:{dmg:1,from:.2,to:.89},Axe:{dmg:1.35,from:.45,to:.75},Spear:{dmg:.8,from:.5,to:1.35}}; // damage, hit zone along the weapon
 function equip(){
   while(mine.children.length)mine.remove(mine.children[0]);
@@ -253,10 +260,17 @@ function equip(){
   if(cfg.weapon.startsWith("Sword")){const sw=sword();while(sw.children.length)mine.add(sw.children[0]);return}
   if(cfg.weapon=="Axe"){
     add(box(.035,.035,.8),wood,0,0,-.3,mine);
-    add(box(.24,.035,.18),iron,.09,0,-.62,mine);
+    add(new T.CylinderGeometry(.17,.17,.03,20,1,false,.5,2.14),iron,.04,0,-.62,mine);
+    add(new T.TorusGeometry(.17,.012,6,20,2.14),steel,.04,0,-.62,mine).rotation.set(Math.PI/2,0,-1.07);
+    add(new T.ConeGeometry(.035,.14,4),iron,-.09,0,-.62,mine).rotation.z=Math.PI/2;
+    [-.54,-.7].forEach(z=>add(box(.055,.055,.025),brass,0,0,z,mine));
+    [-.02,.04,.1].forEach(z=>add(box(.045,.045,.03),leather,0,0,z,mine));
   }else{
     add(box(.028,.028,1.45),wood,0,0,-.5,mine);
-    add(new T.ConeGeometry(.05,.22,4),iron,0,0,-1.33,mine).rotation.x=-Math.PI/2;
+    const tip=add(new T.OctahedronGeometry(.11),steel,0,0,-1.34,mine);tip.scale.set(.6,.18,1.6);
+    add(cyl(.028,.028,.09),brass,0,0,-1.17,mine).rotation.x=Math.PI/2;
+    [-.04,.04].forEach(x=>add(box(.015,.01,.16),cloth,x,0,-1.07,mine).rotation.y=x*5);
+    [-.06,0,.06,.22].forEach(z=>add(box(.038,.038,.025),leather,0,0,z,mine));
   }
 }
 let digit=0,netShown="";
@@ -283,7 +297,7 @@ const ROWS=[
 ];
 function drawMenu(){
   const c=setC.getContext("2d");c.clearRect(0,0,640,760);c.fillStyle="#000d";c.fillRect(0,0,640,760);
-  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Lobby  (version 10)",30,55);
+  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Lobby  (version 11)",30,55);
   c.font="28px Georgia";
   ROWS.forEach((r,i)=>{
     const y=105+i*38;
@@ -311,33 +325,44 @@ function pick(){ROWS[row].use();if(panel.visible)drawMenu()}
 equip();setMap();
 // the hub: a closed stone hall with a weapon rack
 const hub=new T.Group();scene.add(hub);
-const plank=M(0x6b4a30);
-add(box(8,.04,8),plank,0,.02,0,hub);add(box(8,.1,8),dark,0,3.55,0,hub);
-[[0,-4,8,.2],[0,4,8,.2],[-4,0,.2,8],[4,0,.2,8]].forEach(([x,z,w,d])=>add(box(w,3.5,d),stone,x,1.75,z,hub));
-[-3.6,3.6].forEach(x=>[-3.6,3.6].forEach(z=>{add(cyl(.05,.07,1.6),wood,x,.8,z,hub);flames.push(add(new T.ConeGeometry(.12,.38,7),new T.MeshBasicMaterial({color:0xffa32a}),x,1.75,z,hub))}));
+const red=M(0x8c1c2b),blue=M(0x1f3f6b),thatch=M(0xb08d46),plank=M(0x6b4a30),pine=M(0x2f5d38);
+const at=(g,m,x,y,z)=>add(g,m,x,y,z,hub);
 function sign(text,x,y,z){
   const t=paint(512,96,c=>{c.fillStyle="#000b";c.fillRect(0,0,512,96);c.font="bold 44px Georgia";c.textAlign="center";c.fillStyle="#ffcf70";c.fillText(text,256,63)});
-  add(new T.PlaneGeometry(1.2,.225),new T.MeshBasicMaterial({map:t,transparent:true}),x,y,z,hub);
+  add(new T.PlaneGeometry(2,.375),new T.MeshBasicMaterial({map:t,transparent:true,side:T.DoubleSide}),x,y,z,hub);
 }
-sign("Touch a weapon to take it",0,2.5,-3.88);sign("Hold B to start a match",0,2.15,-3.88);
-// furnishings
-const red=M(0x8c1c2b),blue=M(0x1f3f6b),gold=M(0xc9a23c);gold.metalness=.6;
-const at=(g,m,x,y,z)=>add(g,m,x,y,z,hub);
-at(box(2.2,.02,4.6),red,0,.05,0);[-1.05,1.05].forEach(x=>at(box(.08,.025,4.6),gold,x,.055,0));
-[-2.6,0,2.6].forEach(z=>at(box(8,.18,.22),wood,0,3.4,z));
-[-3.85,3.85].forEach(x=>[-2,0,2].forEach((z,i)=>{at(box(.25,3.5,.25),wood,x,1.75,z+1);at(box(.04,1.5,.7),i%2?blue:red,x,2.2,z);at(box(.06,.3,.3),gold,x,2.4,z)}));
-// fireplace
-[-.9,.9].forEach(x=>at(box(.35,1.4,.45),stone,x,.7,3.7));at(box(2.3,.3,.55),stone,0,1.5,3.65);at(box(1.4,1.3,.05),dark,0,.65,3.88);
-[-.3,0,.3].forEach(x=>flames.push(at(new T.ConeGeometry(.16,.55,7),new T.MeshBasicMaterial({color:0xff7a1a}),x,.35,3.65)));
-const glow=new T.PointLight(0xff8a30,.8,7);glow.position.set(0,1,3.2);hub.add(glow);
-// table, stools, mugs, barrels
-at(cyl(.75,.75,.08),wood,2.4,.8,1.8);at(cyl(.1,.18,.8),dark,2.4,.4,1.8);
-for(let i=0;i<4;i++){const a=i*1.57+.8;at(cyl(.2,.2,.45),wood,2.4+Math.sin(a)*1.05,.23,1.8+Math.cos(a)*1.05);at(cyl(.06,.055,.14),iron,2.4+Math.sin(a)*.45,.91,1.8+Math.cos(a)*.45)}
-[[-3.3,3.3],[-2.6,3.4],[-3.35,2.6]].forEach(([x,z])=>{at(cyl(.3,.3,.85),wood,x,.43,z);[.2,.65].forEach(y=>at(cyl(.315,.315,.06),iron,x,y,z))});
-// training dummy
-const DUMMY={x:-2.5,z:.8};
-at(cyl(.06,.06,1.2),wood,DUMMY.x,.6,DUMMY.z);at(cyl(.22,.18,.65),M(0xb89a5a),DUMMY.x,1.2,DUMMY.z);at(ball(.16),M(0xb89a5a),DUMMY.x,1.7,DUMMY.z);at(box(.8,.08,.08),wood,DUMMY.x,1.35,DUMMY.z);
-sign("Friends: press A to talk",0,1.95,-3.88);
+function fire(x,y,z,k){const m=at(new T.ConeGeometry(.16*k,.5*k,7),new T.MeshBasicMaterial({color:0xff8a1a}),x,y,z);flames.push(m)}
+// castle walls and corner towers
+[[0,-14,28,.6],[0,14,28,.6],[-14,0,.6,28],[14,0,.6,28]].forEach(([x,z,w,d])=>{at(box(w,4,d),stone,x,2,z);for(let i=-13;i<14;i+=2)at(box(.7,.6,.7),stone,w>d?i:x,4.3,w>d?z:i)});
+[-14,14].forEach(x=>[-14,14].forEach(z=>{at(cyl(1.6,1.8,6.5),stone,x,3.25,z);at(new T.ConeGeometry(2,2.4,10),red,x,7.7,z)}));
+// cobbled paths and giant tree
+at(box(3,.02,24),stone,0,.02,0);at(box(24,.02,3),stone,0,.025,0);
+at(cyl(.9,1.5,7),wood,5.5,3.5,5.5);at(cyl(2.4,2.6,.5),plank,5.5,.25,5.5);
+[[0,7.6,0,3],[-2,6.6,1,2],[2,6.8,-1,2.2],[0,9.4,0,2]].forEach(([x,y,z,r])=>at(new T.IcosahedronGeometry(r,1),pine,5.5+x,y,5.5+z));
+// cottages
+[[-9,-9,red],[9,-9,blue],[-9,9,blue]].forEach(([x,z,c])=>{at(box(4,2.6,3.4),plank,x,1.3,z);at(new T.ConeGeometry(3.4,2,4),thatch,x,3.6,z).rotation.y=Math.PI/4;
+  const s=z<0?1:-1;at(box(1,1.7,.08),dark,x,.85,z+s*1.72);[-1.3,1.3].forEach(o=>{at(box(.6,.6,.08),new T.MeshBasicMaterial({color:0xffd27a}),x+o,1.6,z+s*1.72);at(box(.06,.6,.1),wood,x+o,1.6,z+s*1.73)})});
+// armory stall over the weapon rack
+[-3,3].forEach(x=>[-7.3,-8.9].forEach(z=>at(cyl(.09,.11,3),wood,x,1.5,z)));at(box(6.6,.15,2.4),red,0,3.05,-8.1);
+sign("Armory: touch a weapon",0,2.6,-6.9);sign("Hold B to start a match",0,3,-4);sign("Friends: press A to talk",0,2.55,-4);
+// campfire and benches
+for(let i=0;i<8;i++){const a=i*.785;at(ball(.18),stone,-5+Math.sin(a)*.7,.1,4+Math.cos(a)*.7)}
+fire(-5,.5,4,2);fire(-4.8,.35,4.1,1.3);[[-6.6,4,.4,2],[-3.4,4,.4,2],[-5,5.6,2,.4]].forEach(([x,z,w,d])=>at(box(w,.4,d),wood,x,.2,z));
+const glow=new T.PointLight(0xff8a30,1,9);glow.position.set(-5,1.2,4);hub.add(glow);
+// tavern tables and barrels
+[[8,1.8],[9.5,-2.5]].forEach(([x,z])=>{at(cyl(.75,.75,.08),wood,x,.8,z);at(cyl(.1,.18,.8),dark,x,.4,z);for(let i=0;i<4;i++){const a=i*1.57+.8;at(cyl(.2,.2,.45),wood,x+Math.sin(a)*1.1,.23,z+Math.cos(a)*1.1);at(cyl(.06,.055,.14),iron,x+Math.sin(a)*.45,.91,z+Math.cos(a)*.45)}});
+[[12.5,3],[12.5,3.8],[11.7,3.4],[-12,-4]].forEach(([x,z])=>{at(cyl(.35,.35,.95),wood,x,.48,z);[.2,.75].forEach(y=>at(cyl(.37,.37,.06),iron,x,y,z))});
+// lamp posts and banners
+[[-2,-5],[2,-5],[-2,5],[2,5],[-7,-2],[7,-2],[-7,2],[7,2]].forEach(([x,z])=>{at(cyl(.05,.08,2.2),wood,x,1.1,z);fire(x,2.4,z,.8)});
+[-9,-5,5,9].forEach((x,i)=>{at(box(1,2.2,.06),i%2?blue:red,x,2.6,-13.6);at(box(1,2.2,.06),i%2?red:blue,x,2.6,13.6)});
+// pond
+at(new T.CircleGeometry(2.2,28),new T.MeshStandardMaterial({color:0x2f7fa8,roughness:.15,metalness:.3}),9,.04,9).rotation.x=-Math.PI/2;
+at(new T.TorusGeometry(2.25,.18,6,28),stone,9,.08,9).rotation.x=Math.PI/2;
+// training yard
+const DUMMY={x:-8,z:0};
+[-1.6,0,1.6].forEach(o=>{const z=DUMMY.z+o;at(cyl(.06,.06,1.2),wood,DUMMY.x,.6,z);at(cyl(.22,.18,.65),thatch,DUMMY.x,1.2,z);at(ball(.16),thatch,DUMMY.x,1.7,z);at(box(.08,.08,.8),wood,DUMMY.x,1.35,z)});
+sign("Training yard",-8,2.5,-2.6);
+const world=scene.children.filter(o=>![hub,rig,dome,ring,panel].includes(o)&&!o.isLight&&!(o.material==groundMat));
 // talking, blade clinks and dummy practice
 const SAYS=["Hello!","Ready?","Let's go!","Good game!"];
 let said={i:0,n:0},aHeld=false,clinkAt=0,dummyAt=0;
@@ -351,15 +376,15 @@ function mingle(){
     const p=[.3,.5,.7,.85].map(z=>m.sw.localToWorld(V().set(0,0,-z))).find(p=>pts.some(q=>q.distanceTo(p)<.15));
     if(p){clang(p,"CLINK");buzz(.6,80);clinkAt=time+.4;break}
   }
-  if(time>dummyAt){const p=pts.find(q=>Math.hypot(q.x-DUMMY.x,q.z-DUMMY.z)<.26&&q.y>.8&&q.y<1.9);if(p){sparks(p);sound(160,.15,"sawtooth",.3);buzz(.6,60);popup(p.clone(),"HIT","#ffcf70");dummyAt=time+.5}}
+  if(time>dummyAt){const p=pts.find(q=>[-1.6,0,1.6].some(o=>Math.hypot(q.x-DUMMY.x,q.z-DUMMY.z-o)<.26)&&q.y>.8&&q.y<1.9);if(p){sparks(p);sound(160,.15,"sawtooth",.3);buzz(.6,60);popup(p.clone(),"HIT","#ffcf70");dummyAt=time+.5}}
 }
 
 const chosen=cfg.weapon;
 const racks=Object.keys(WEAPONS).map((name,i)=>{
-  const x=-1.8+i*1.2,z=-2.4;cfg.weapon=name;equip();
+  const x=-1.8+i*1.2,z=-8;cfg.weapon=name;equip();
   const m=mine.clone();m.position.set(x,1.05,z);m.rotation.x=Math.PI/2;hub.add(m);
   if(name=="Sword+Shield"){const sh=myShield.clone();sh.visible=true;sh.position.set(x+.3,1.1,z);hub.add(sh)}
-  add(box(.5,.8,.4),stone,x,.4,z,hub);sign(name,x,2,z);
+  add(box(.6,.8,.5),stone,x,.4,z,hub);
   return{name,x,z};
 });
 cfg.weapon=chosen;equip();
@@ -508,10 +533,10 @@ renderer.setAnimationLoop(()=>{
     flat.rotation.set(keys.Space?0:.5-s*.5,keys.Space?1.3:s*1.4,0);
   }
   if(renderer.xr.isPresenting)menuInput(dt);
-  hub.visible=lobby;
+  hub.visible=lobby;world.forEach(o=>o.visible=!lobby);
   if(lobby){ // keep the player inside the hall
     camera.getWorldPosition(head);
-    rig.position.x-=head.x-Math.max(-3.6,Math.min(3.6,head.x));rig.position.z-=head.z-Math.max(-3.6,Math.min(3.6,head.z));
+    rig.position.x-=head.x-Math.max(-13.3,Math.min(13.3,head.x));rig.position.z-=head.z-Math.max(-13.3,Math.min(13.3,head.z));
   }
   hud.visible=cfg.hud=="On"||!!over;
   // solo play pauses behind the menu; multiplayer keeps going
@@ -531,7 +556,7 @@ renderer.setAnimationLoop(()=>{
   // death falls and sparks keep playing after the match ends
   if(over)foes.forEach(f=>{if(f.state=="dead"){f.t+=dt;const u=Math.min(1,f.t/.9);f.body.rotation.x=-Math.PI/2*u*u;f.body.position.y=.18*u}});
   bits=bits.filter(b=>{b.life-=dt;b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);if(b.life>0)return true;scene.remove(b.m);return false});
-  write(oops?"v10"+oops.slice(0,28)+"\n"+oops.slice(28,60):over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):lobby?"Hub: grab a weapon, then\nhold B and choose START":(foes.some(f=>f.boss&&f.state!="dead")?"BOSS  ":"")+cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nDefeated: "+left+"  Players: "+players()+"  Kills: "+kills);
+  write(oops?"v11"+oops.slice(0,28)+"\n"+oops.slice(28,60):over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):lobby?"Hub: grab a weapon, then\nhold B and choose START":(foes.some(f=>f.boss&&f.state!="dead")?"BOSS  ":"")+cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nDefeated: "+left+"  Players: "+players()+"  Kills: "+kills);
   flames.forEach((f,i)=>f.scale.y=1+Math.sin(clock.elapsedTime*11+i)*.25);
   renderer.render(scene,camera);
 });
