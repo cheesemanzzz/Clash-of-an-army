@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clash of an Army VR</title>
+<style>
+body{margin:0;overflow:hidden;background:#111;font:18px Georgia,serif}
+#bar{position:fixed;left:12px;bottom:12px;color:#fff;background:#000a;padding:10px;border-radius:6px}
+button{font:inherit;padding:8px 16px}
+</style></head><body>
+<div id="bar"><div>Class <select id="cls"></select> Room <input id="room" size="8" placeholder="code">
+<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div>
+<button id="vr" disabled>Checking VR…</button>
+<div>VR: hold grips and swing arms to run, hold B for settings. Desktop: WASD, Q/E turn, click swing, Space block, R restart.</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const T=THREE,V=()=>new T.Vector3(),rnd=(a,b)=>a+Math.random()*(b-a);
+const renderer=new T.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;document.body.appendChild(renderer.domElement);
+const scene=new T.Scene();scene.background=new T.Color(0x9fb0b8);scene.fog=new T.Fog(0x9fb0b8,8,34);
+const camera=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,100),rig=new T.Group();
+camera.position.y=1.6;rig.add(camera);scene.add(rig);
+const sun=new T.DirectionalLight(0xffdca8,1);sun.position.set(4,8,3);
+scene.add(sun,new T.HemisphereLight(0xcfe0ff,0x40361f,.8));
+const M=c=>new T.MeshStandardMaterial({color:c,roughness:.85});
+const iron=M(0xaab2b8),wood=M(0x4a3423),skin=M(0xc99a78),leaf=M(0x2b4a2e),dark=M(0x33281f);
+iron.metalness=.65;iron.roughness=.3;
+function add(geo,mat,x,y,z,p=scene){const m=new T.Mesh(geo,mat);m.position.set(x,y,z);p.add(m);return m}
+function group(p,x,y,z){const g=new T.Group();g.position.set(x,y,z);p.add(g);return g}
+const box=(w,h,d)=>new T.BoxGeometry(w,h,d),cyl=(a,b,h)=>new T.CylinderGeometry(a,b,h,10),ball=r=>new T.SphereGeometry(r,14,10);
+
+function paint(w,h,fn){const c=document.createElement("canvas");c.width=w;c.height=h;fn(c.getContext("2d"));return new T.CanvasTexture(c)}
+function speckle(base,shades,n){return paint(256,256,c=>{c.fillStyle=base;c.fillRect(0,0,256,256);for(let i=0;i<n;i++){c.fillStyle=shades[i%shades.length];c.fillRect(rnd(0,256),rnd(0,256),rnd(1,4),rnd(1,6))}})}
+const groundTex=speckle("#5d6b36",["#71813f","#4a5529","#8a8449","#6b5434"],6000);
+groundTex.wrapS=groundTex.wrapT=T.RepeatWrapping;groundTex.repeat.set(30,30);
+add(new T.CircleGeometry(60,48),new T.MeshStandardMaterial({map:groundTex,roughness:1}),0,0,0).rotation.x=-Math.PI/2;
+const sky=paint(4,256,c=>{const g=c.createLinearGradient(0,0,0,256);g.addColorStop(0,"#3d5f86");g.addColorStop(.38,"#c99c7c");g.addColorStop(.5,"#9fb0b8");c.fillStyle=g;c.fillRect(0,0,4,256)});
+add(new T.SphereGeometry(80,24,16),new T.MeshBasicMaterial({map:sky,side:T.BackSide,fog:false}),0,0,0);
+const dummy=new T.Object3D();
+function scatter(geo,mat,spots,y){
+  const m=new T.InstancedMesh(geo,mat,spots.length);
+  spots.forEach(([x,z,k,r],i)=>{dummy.position.set(x,y*k,z);dummy.scale.setScalar(k);dummy.rotation.y=r;dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)});
+  scene.add(m);
+}
+const spots=(n,near,far,lo,hi)=>Array.from({length:n},()=>{const a=rnd(0,7),r=rnd(near,far);return[Math.sin(a)*r,Math.cos(a)*r,rnd(lo,hi),rnd(0,7)]});
+const trees=spots(230,10,36,.8,1.5);
+scatter(cyl(.1,.2,2),wood,trees,1);
+[[1.25,1.9,2.1],[1,1.8,2.9],[.7,1.6,3.7]].forEach(([r,h,y])=>scatter(new T.ConeGeometry(r,h,9),leaf,trees,y));
+scatter(new T.ConeGeometry(.04,.28,4),M(0x8c9c4e),spots(1400,.5,20,.5,1.3),.13);
+scatter(new T.DodecahedronGeometry(.25),M(0x77756c),spots(60,3,20,.4,1.6),.08);
+const stone=new T.MeshStandardMaterial({map:speckle("#8b887e",["#6f6c64","#a19d91"],2500),roughness:1});
+const flames=[];
+for(let i=0;i<8;i++){
+  const a=i/8*Math.PI*2,x=Math.sin(a)*8.5,z=Math.cos(a)*8.5;
+  if(i%2){const h=rnd(1,2.6);add(box(1.6,h,.45),stone,x,h/2,z).rotation.y=a}
+  else{add(cyl(.05,.07,1.4),wood,x,.7,z);flames.push(add(new T.ConeGeometry(.12,.38,7),new T.MeshBasicMaterial({color:0xffa32a}),x,1.55,z))}
+}
+const ring=add(new T.CylinderGeometry(1,1,.8,64,1,true),new T.MeshBasicMaterial({color:0xff6a14,transparent:true,opacity:.6,side:T.DoubleSide}),0,.4,0);
+
+function sword(){
+  const g=new T.Group();
+  add(box(.045,.012,.72),iron,0,0,-.46,g);
+  add(new T.ConeGeometry(.0225,.09,4),iron,0,0,-.865,g).rotation.x=-Math.PI/2;
+  add(box(.22,.03,.035),iron,0,0,-.09,g);add(box(.032,.032,.17),dark,0,0,0,g);
+  add(ball(.028),iron,0,0,.11,g);
+  return g;
+}
+const mine=sword(),flat=new T.Group();camera.add(flat);flat.add(mine);
+const hands=[0,1].map(i=>{
+  const grip=renderer.xr.getControllerGrip(i),ctl=renderer.xr.getController(i);rig.add(grip,ctl);
+  const h={grip,pad:null,side:"",last:V(),held:false};
+  add(box(.07,.07,.1),skin,0,0,.02,grip);
+  ctl.addEventListener("connected",e=>{h.pad=e.data.gamepad;h.side=e.data.handedness;if(h.side=="right")grip.add(mine)});
+  ctl.addEventListener("selectstart",()=>{if(panel.visible)pick();else if(over)reset()});
+  return h;
+});
+
+const hudC=document.createElement("canvas");hudC.width=512;hudC.height=128;
+const hudT=new T.CanvasTexture(hudC);
+const hud=new T.Sprite(new T.SpriteMaterial({map:hudT,depthTest:false}));
+hud.scale.set(.8,.2,1);hud.position.set(0,.42,-1.4);camera.add(hud);
+let shown="";
+function write(t){
+  if(t==shown)return;shown=t;
+  const c=hudC.getContext("2d");c.clearRect(0,0,512,128);c.fillStyle="#000a";c.fillRect(0,0,512,128);
+  c.fillStyle="#fff";c.font="30px Georgia";c.textAlign="center";
+  t.split("\n").forEach((l,i)=>c.fillText(l,256,50+i*46));hudT.needsUpdate=true;
+}
+let audio;
+function sound(freq,len,type="square",vol=.2){
+  if(!audio||cfg.sound=="Off")return;
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq/3,t+len);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g);g.connect(audio.destination);o.start();o.stop(t+len);
+}
+const wake=()=>{audio=audio||new AudioContext();audio.resume()};
+function buzz(s,ms){if(cfg.buzz=="Off")return;hands.forEach(h=>{const a=h.pad&&h.pad.hapticActuators;if(a&&a[0])a[0].pulse(s,ms)})}
+
+const sparkGeo=box(.035,.035,.035),sparkMat=new T.MeshBasicMaterial({color:0xffc040});
+let bits=[];
+function sparks(p){for(let i=0;i<14;i++){const m=add(sparkGeo,sparkMat,p.x,p.y,p.z);bits.push({m,v:new T.Vector3(rnd(-2,2),rnd(0,3),rnd(-2,2)),life:.5})}}
+
+const CLASSES=[["Squire",0,100,1,1],["Knight",10,160,1,.85],["Scout",25,90,1,1.4],["Berserker",50,80,1.7,1.1]]; // name, kills to unlock, health, damage, speed
+const load=k=>{try{return+localStorage.getItem(k)||0}catch(e){return 0}},save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let kills=load("kills"),cls=CLASSES[0];
+const $=id=>document.getElementById(id);
+function menu(){
+  $("cls").innerHTML=CLASSES.map((c,i)=>"<option value="+i+(kills<c[1]?" disabled":"")+">"+c[0]+(kills<c[1]?" ("+c[1]+" kills)":"")+"</option>").join("");
+  const i=Math.max(0,CLASSES.indexOf(cls));$("cls").value=i;
+}
+menu();
+$("cls").onchange=e=>{cls=CLASSES[e.target.value];if(!guest)reset();else hp=cls[2]};
+
+let peer,host,guest=false,conns=[],mates={},myId="host",sendIn=0,nextId=0;
+const players=()=>1+Object.keys(mates).length;
+function avatar(){const g=new T.Group();add(box(.4,.6,.25),M(0x2f6f8f),0,-.55,0,g);add(ball(.14),skin,0,0,0,g);scene.add(g);const sw=sword();scene.add(sw);return{g,sw,down:false}}
+function drop(id){const m=mates[id];if(m){scene.remove(m.g,m.sw);delete mates[id]}}
+function place(id,d){const m=mates[id]||(mates[id]=avatar());m.g.position.fromArray(d.h);m.sw.position.fromArray(d.s);m.sw.quaternion.fromArray(d.q);m.down=d.down}
+function mePacket(){const h=V(),p=V(),q=new T.Quaternion();camera.getWorldPosition(h);mine.getWorldPosition(p);mine.getWorldQuaternion(q);return{type:"me",id:myId,h:h.toArray(),s:p.toArray(),q:q.toArray(),down:hp<=0}}
+const code=()=>"clash-army-"+$("room").value.trim().toLowerCase();
+function start(isHost){
+  if(!window.Peer){$("net").textContent="Multiplayer did not load.";return}
+  if(!$("room").value.trim()){$("net").textContent="Type a room code first.";return}
+  if(peer)peer.destroy();
+  Object.keys(mates).forEach(drop);conns=[];host=null;guest=!isHost;
+  peer=isHost?new Peer(code()):new Peer();
+  $("net").textContent="Connecting…";
+  peer.on("error",e=>$("net").textContent="Connection problem: "+e.type);
+  peer.on("open",id=>{
+    reset();
+    if(isHost){$("net").textContent="Hosting. Friends type the same code and press Join.";return}
+    myId=id;host=peer.connect(code());
+    host.on("open",()=>$("net").textContent="Joined!");
+    host.on("data",receive);
+    host.on("close",()=>{$("net").textContent="Host left.";guest=false;Object.keys(mates).forEach(drop);reset()});
+  });
+  if(isHost)peer.on("connection",c=>{
+    conns.push(c);c.on("open",()=>left+=6);
+    c.on("data",d=>{
+      if(d.type=="me")place(c.peer,d);
+      if(d.type=="hit"){const f=foes.find(f=>f.id==d.id);if(f)strikeFoe(f,d.dmg,c.peer)}
+    });
+    c.on("close",()=>{drop(c.peer);conns=conns.filter(x=>x!=c)});
+  });
+}
+$("host").onclick=()=>start(true);$("join").onclick=()=>start(false);
+function credit(){const before=CLASSES.filter(c=>kills>=c[1]).length;kills++;save("kills",kills);menu();if(CLASSES.filter(c=>kills>=c[1]).length>before){sound(880,.6,"triangle",.4);buzz(1,400)}}
+function strikeFoe(f,dmg,by){
+  if(f.state=="dead"||f.cool>0)return;
+  f.hp-=dmg;f.cool=.4;f.t=0;f.state=f.hp<=0?"dead":"stagger";
+  if(f.state=="dead"){if(by=="host")credit();else conns.forEach(c=>{if(c.peer==by)c.send({type:"kill"})})}
+}
+function attacked(dx,dz){
+  if(hp<=0)return;
+  camera.getWorldPosition(head);
+  guard.set(head.x-dx*.45,head.y-.3,head.z-dz*.45);
+  if(keys.Space||pts.some(q=>q.distanceTo(guard)<.45)){sound(900,.25);buzz(1,120);sparks(guard)}
+  else{hp-=12+3*players();sound(90,.3,"sawtooth",.5);buzz(.5,250)}
+}
+function receive(d){
+  if(d.type=="kill")credit();
+  if(d.type=="strike")attacked(d.dx,d.dz);
+  if(d.type!="world")return;
+  left=d.left;over=d.over;time=d.time;
+  const seen={};
+  d.foes.forEach(([id,x,z,r,state,t,walk])=>{
+    let f=foes.find(f=>f.id==id);if(!f){spawn(id);f=foes[foes.length-1];left=d.left}
+    f.g.position.set(x,0,z);f.g.rotation.y=r;
+    if(f.state!=state&&(state=="stagger"||state=="dead")){sparks(V().set(x,1.3,z));sound(120,.3,"sawtooth",.3)}
+    f.state=state;f.t=t;f.walk=walk;seen[id]=1;
+  });
+  foes=foes.filter(f=>seen[f.id]||(scene.remove(f.g),false));
+  d.mates.forEach(m=>{if(m.id!=myId)place(m.id,m)});
+  Object.keys(mates).forEach(id=>{if(!d.mates.some(m=>m.id==id))drop(id)});
+}
+let foes=[],left,hp,over,time,spawnIn;
+function spawn(id=nextId++){
+  const g=new T.Group(),a=rnd(0,7);
+  g.position.set(Math.sin(a)*7,0,Math.cos(a)*7);
+  const shade=add(new T.CircleGeometry(.45,20),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.35,depthWrite:false}),0,.012,0,g);shade.rotation.x=-Math.PI/2;
+  const body=group(g,0,0,0),tunic=M([0x8c1c2b,0x1f3f6b,0x5c3a70,0x8a6a1f][left%4]);
+  const legs=[-.11,.11].map(x=>{const hip=group(body,x,.88,0);add(cyl(.085,.07,.42),dark,0,-.21,0,hip);const knee=group(hip,0,-.42,0);add(cyl(.07,.06,.4),dark,0,-.2,0,knee);add(box(.13,.12,.24),wood,0,-.4,.05,knee);return{hip,knee}});
+  add(cyl(.22,.17,.62),tunic,0,1.17,0,body);add(cyl(.185,.185,.07),wood,0,.9,0,body);
+  add(box(.3,.34,.06),iron,0,1.27,.18,body);
+  add(ball(.13),skin,0,1.66,0,body);
+  add(new T.SphereGeometry(.15,16,8,0,7,0,1.6),iron,0,1.69,0,body);add(box(.025,.13,.02),iron,0,1.66,.14,body);
+  [-.03,.03].forEach(x=>add(ball(.015),dark,x*1.6,1.68,.125,body));
+  const cape=group(body,0,1.43,-.2);add(box(.4,.85,.03),tunic,0,-.42,0,cape);
+  const arms=[.3,-.3].map(x=>{const sh=group(body,x,1.4,0);add(ball(.1),iron,0,0,0,sh);add(cyl(.055,.05,.32),tunic,0,-.16,0,sh);const el=group(sh,0,-.31,0);add(cyl(.045,.04,.28),skin,0,-.14,0,el);const hand=group(el,0,-.29,0);add(ball(.055),skin,0,0,0,hand);return{sh,el,hand}});
+  const s=sword();s.rotation.y=Math.PI;arms[1].hand.add(s);arms[0].hand.rotation.x=1.5;
+  const shield=add(cyl(.27,.27,.05),wood,0,.05,.08,arms[0].hand);shield.rotation.x=Math.PI/2;add(ball(.07),iron,0,.05,.12,arms[0].hand);
+  scene.add(g);foes.push({id,g,body,shade,legs,arms,cape,hp:45+15*players(),state:"walk",t:0,cool:0,walk:0});left--;
+}
+function reset(){
+  if(guest){hp=cls[2];rig.position.set(0,0,0);return}
+  foes.forEach(f=>scene.remove(f.g));foes=[];left=5+6*players();hp=cls[2];over="";time=0;spawnIn=3;
+  rig.position.set(0,0,0);
+}
+reset();
+
+
+// Settings menu: hold B (desktop: M)
+const OPTS=[["weapon","Weapon",["Sword","Axe","Spear"]],["turn","Turning",["Snap","Smooth","Off"]],["angle","Snap angle",[30,45,90]],["run","Arm-swing running",["On","Off"]],["buzz","Vibration",["On","Off"]],["sound","Sound",["On","Off"]],["hud","Health display",["On","Off"]]];
+let cfg={};try{cfg=JSON.parse(localStorage.getItem("cfg"))||{}}catch(e){}
+OPTS.forEach(([k,,v])=>{if(!v.includes(cfg[k]))cfg[k]=k=="angle"?30:v[0]});
+const setC=document.createElement("canvas");setC.width=640;setC.height=760;
+const setT=new T.CanvasTexture(setC);
+const panel=new T.Mesh(new T.PlaneGeometry(.8,.95),new T.MeshBasicMaterial({map:setT,transparent:true,depthTest:false,fog:false}));
+panel.renderOrder=10;panel.visible=false;scene.add(panel);
+let row=0,bTime=0,bDone=false,stickDone=false;
+const WEAPONS={Sword:{dmg:1,from:.2,to:.89},Axe:{dmg:1.35,from:.45,to:.75},Spear:{dmg:.8,from:.5,to:1.35}}; // damage, hit zone along the weapon
+function equip(){
+  while(mine.children.length)mine.remove(mine.children[0]);
+  if(cfg.weapon=="Sword"){const sw=sword();while(sw.children.length)mine.add(sw.children[0]);return}
+  if(cfg.weapon=="Axe"){
+    add(box(.035,.035,.8),wood,0,0,-.3,mine);
+    add(box(.24,.035,.18),iron,.09,0,-.62,mine);
+  }else{
+    add(box(.028,.028,1.45),wood,0,0,-.5,mine);
+    add(new T.ConeGeometry(.05,.22,4),iron,0,0,-1.33,mine).rotation.x=-Math.PI/2;
+  }
+}
+let digit=0,netShown="";
+if(!/^\d{4}$/.test(cfg.code))cfg.code=String(Math.floor(rnd(1000,10000)));
+const setting=([k,n,v])=>({name:n,value:()=>cfg[k],use(){cfg[k]=v[(v.indexOf(cfg[k])+1)%v.length];save("cfg",JSON.stringify(cfg));if(k=="weapon"){equip();hasLast=false}}});
+const online=isHost=>{$("room").value=cfg.code;save("cfg",JSON.stringify(cfg));start(isHost)};
+const ROWS=[
+  {name:"Class (restarts)",value:()=>cls[0],use(){
+    const open=CLASSES.filter(c=>kills>=c[1]);cls=open[(open.indexOf(cls)+1)%open.length];menu();
+    if(guest)hp=cls[2];else reset();
+  }},
+  setting(OPTS[0]),
+  {name:"Room code",value:()=>[...cfg.code].map((d,i)=>i==digit?"["+d+"]":d).join(" "),use(){
+    const d=[...cfg.code];d[digit]=(+d[digit]+1)%10;cfg.code=d.join("");save("cfg",JSON.stringify(cfg));
+  }},
+  {name:"Host game",value:()=>"",use:()=>online(true)},
+  {name:"Join game",value:()=>"",use:()=>online(false)},
+  ...OPTS.slice(1).map(setting),
+  {name:"Close",value:()=>"",use:()=>toggleMenu()}
+];
+function drawMenu(){
+  const c=setC.getContext("2d");c.clearRect(0,0,640,760);c.fillStyle="#000d";c.fillRect(0,0,640,760);
+  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Menu",30,55);
+  c.font="28px Georgia";
+  ROWS.forEach((r,i)=>{
+    const y=105+i*46;
+    if(i==row){c.fillStyle="#6b5434";c.fillRect(15,y-32,610,44)}
+    c.fillStyle="#fff";c.fillText(r.name,30,y);c.fillText(String(r.value()),420,y);
+  });
+  c.font="22px Georgia";c.fillStyle="#ffc040";
+  const next=CLASSES.find(k=>kills<k[1]);
+  netShown=$("net").textContent;
+  c.fillText(next?"Next class: "+next[0]+" at "+next[1]+" kills":"All classes unlocked",30,670);
+  c.fillText(netShown,30,702,580);
+  c.fillStyle="#bbb";c.fillText("Click stick: left up, right down   Trigger: change",30,740,580);
+  setT.needsUpdate=true;
+}
+function toggleMenu(){
+  panel.visible=!panel.visible;hasLast=false;hands.forEach(h=>h.held=false);
+  if(!panel.visible)return;
+  camera.getWorldPosition(head);camera.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
+  panel.position.copy(head).addScaledVector(fwd,1.2);panel.lookAt(head.x,panel.position.y,head.z);
+  row=0;drawMenu();
+}
+function step(d){row=(row+d+ROWS.length)%ROWS.length;drawMenu()}
+function side(d){if(ROWS[row].name=="Room code"){digit=(digit+d+4)%4;drawMenu()}}
+function pick(){ROWS[row].use();if(panel.visible)drawMenu()}
+equip();
+function menuInput(dt){
+  let b=false,x=0;
+  for(const h of hands){
+    if(!h.pad)continue;
+    if(h.side=="right"&&h.pad.buttons[5]&&h.pad.buttons[5].pressed)b=true;
+    // click a joystick to scroll: left goes up, right goes down
+    const click=!!(h.pad.buttons[3]&&h.pad.buttons[3].pressed);
+    if(click&&!h.clicked&&panel.visible)step(h.side=="left"?-1:1);
+    h.clicked=click;
+    const ax=h.pad.axes[2]||0;if(Math.abs(ax)>Math.abs(x))x=ax;
+  }
+  if(!b){bTime=0;bDone=false}
+  else if(!bDone&&(bTime+=dt)>.6){bDone=true;toggleMenu()}
+  // pushing a stick left or right picks the room code digit
+  if(Math.abs(x)<.3)stickDone=false;
+  else if(panel.visible&&!stickDone&&Math.abs(x)>.7){stickDone=true;side(Math.sign(x))}
+  if(panel.visible&&netShown!=$("net").textContent)drawMenu();
+}
+
+const keys={};let swing=0;
+addEventListener("keydown",e=>{keys[e.code]=true;wake();if(e.code=="KeyR")reset();if(e.code=="KeyM")toggleMenu();if(panel.visible){if(e.code=="ArrowUp")step(-1);if(e.code=="ArrowDown")step(1);if(e.code=="ArrowLeft")side(-1);if(e.code=="ArrowRight")side(1)}if(panel.visible&&e.code=="Enter")pick()});
+addEventListener("keyup",e=>keys[e.code]=false);
+renderer.domElement.addEventListener("pointerdown",()=>{wake();if(!swing)swing=1});
+
+const head=V(),fwd=V(),pts=[0,1,2,3].map(V),last=V(),guard=V();
+let snapped=false,hasLast=false;
+function move(dt){
+  let x=(keys.KeyD?1:0)-(keys.KeyA?1:0),z=(keys.KeyS?1:0)-(keys.KeyW?1:0),turn=((keys.KeyQ?1:0)-(keys.KeyE?1:0))*dt*2,run=0;
+  for(const h of hands){
+    if(!h.pad)continue;
+    const held=!!(h.pad.buttons[1]&&h.pad.buttons[1].pressed);
+    if(held&&h.held&&cfg.run=="On")run+=h.grip.position.distanceTo(h.last)/dt;
+    h.held=held;h.last.copy(h.grip.position);
+    const ax=h.pad.axes[2]||0;
+    if(h.side=="right"){
+      if(cfg.turn=="Smooth"&&Math.abs(ax)>.25)turn=-ax*dt*2;
+      if(cfg.turn=="Snap"&&Math.abs(ax)>.7&&!snapped){turn=-Math.sign(ax)*cfg.angle*Math.PI/180;snapped=true;hasLast=false}
+      if(Math.abs(ax)<.3)snapped=false;
+    }
+  }
+  camera.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
+  rig.position.x+=(-fwd.z*x-fwd.x*z)*2.2*cls[4]*dt;rig.position.z+=(fwd.x*x-fwd.z*z)*2.2*cls[4]*dt;
+  if(run>.5)rig.position.addScaledVector(fwd,Math.min(3.5,run*1.1)*cls[4]*dt);
+  if(turn){
+    camera.getWorldPosition(head);
+    rig.position.sub(head).applyAxisAngle(T.Object3D.DefaultUp,turn).add(head);rig.rotation.y+=turn;
+  }
+}
+function pose(f,dt){
+  const walking=f.state=="walk",k=Math.min(1,dt*18);
+  if(walking)f.walk+=dt*7;
+  const s=walking?Math.sin(f.walk):0;
+  f.legs.forEach((l,i)=>{const side=i?-1:1;l.hip.rotation.x=s*side*.6;l.knee.rotation.x=walking?Math.max(0,Math.cos(f.walk)*side):0});
+  let arm=-.35,bend=-.9,lean=0;
+  if(f.state=="windup"){const u=Math.min(1,f.t/.6);arm=-.35-2.35*u;bend=-.9-.5*u;lean=-.15*u}
+  else if(f.state=="strike"){const u=Math.min(1,f.t/.2);arm=-2.7+2.2*u;bend=-1.4+1.2*u;lean=.3*u}
+  else if(f.state=="stagger"){arm=.4;lean=-.35}
+  const r=f.arms[1],l=f.arms[0];
+  // arms[1] holds the sword, arms[0] the shield
+  r.sh.rotation.x+=(arm+s*.2-r.sh.rotation.x)*k;r.el.rotation.x+=(bend-r.el.rotation.x)*k;
+  l.sh.rotation.x=-.4+s*.3;l.el.rotation.x=-1.1;
+  f.cape.rotation.x=.1+(walking?.35:0)+Math.sin(time*3+f.walk)*.06;
+  f.body.rotation.x+=(lean-f.body.rotation.x)*k;
+  f.body.position.y=Math.abs(s)*.05;
+}
+function fall(f){
+  const u=Math.min(1,f.t/.9);
+  f.shade.visible=false;f.body.rotation.x=-Math.PI/2*u*u;f.body.position.y=.18*u;
+  f.legs.forEach((l,i)=>l.knee.rotation.x=(i?1:1.3)*Math.min(1,f.t*4)*(1-u*.5));
+  f.arms.forEach((a,i)=>a.sh.rotation.z=(i?-1.2:1.2)*u);
+}
+function fight(dt){
+  time+=dt;
+  camera.getWorldPosition(head);
+  mine.updateWorldMatrix(true,false);
+  const w=WEAPONS[cfg.weapon];
+  pts.forEach((p,i)=>mine.localToWorld(p.set(0,0,-w.from-i*(w.to-w.from)/3)));
+  const tip=rig.worldToLocal(pts[3].clone()),speed=hasLast?tip.distanceTo(last)/dt:0;
+  last.copy(tip);hasLast=true;
+  const radius=Math.max(5,18-time*.08);ring.scale.set(radius,1,radius);
+  if(hp>0&&Math.hypot(head.x,head.z)>radius)hp-=12*dt;
+  const hitBy=f=>hp>0&&speed>1.8&&pts.find(q=>Math.hypot(q.x-f.g.position.x,q.z-f.g.position.z)<.28&&q.y<1.85&&q.y>.2);
+  for(const f of foes){
+    f.t+=dt;f.cool=(f.cool||0)-dt;
+    if(f.state=="dead"){fall(f);continue}
+    const p=f.g.position,hit=f.cool<0&&hitBy(f);
+    if(hit){
+      const dmg=Math.min(35,speed*7)*(hit.y>1.52?2:1)*cls[3]*w.dmg;
+      buzz(.8,80);
+      if(guest){host.send({type:"hit",id:f.id,dmg});f.cool=.4}
+      else{sparks(hit);sound(140,.2,"sawtooth",.4);strikeFoe(f,dmg,"host");continue}
+    }
+    if(!guest){
+      // chase whichever standing player is closest
+      let target=hp>0?head:null,who="host",best=target?Math.hypot(head.x-p.x,head.z-p.z):1e9;
+      for(const[id,m]of Object.entries(mates)){const d=Math.hypot(m.g.position.x-p.x,m.g.position.z-p.z);if(!m.down&&d<best){best=d;who=id;target=m.g.position}}
+      if(!target)continue;
+      const d=best||1,dx=(target.x-p.x)/d,dz=(target.z-p.z)/d;
+      f.g.rotation.y=Math.atan2(dx,dz);
+      if(f.state=="walk"){
+        if(d>1.2){p.x+=dx*1.3*dt;p.z+=dz*1.3*dt}else{f.state="windup";f.t=0}
+      }else if(f.state=="windup"){
+        if(f.t>Math.max(.55,1-.1*players())){f.state="strike";f.t=0}
+      }else if(f.state=="strike"){
+        if(f.t>.2){
+          if(d<1.5){if(who=="host")attacked(dx,dz);else conns.forEach(c=>{if(c.peer==who)c.send({type:"strike",dx,dz})})}
+          f.state="rest";f.t=0;
+        }
+      }else if(f.t>(f.state=="stagger"?.45:.8)){f.state=f.state=="stagger"?"rest":"walk";f.t=0}
+    }
+    pose(f,dt);
+  }
+  if(guest)return;
+  spawnIn-=dt;
+  if(spawnIn<0&&left&&foes.filter(f=>f.state!="dead").length<1+players()){spawn();spawnIn=4/players()}
+  if(hp<=0&&Object.values(mates).every(m=>m.down))over="Your army has fallen.";
+  else if(!left&&foes.every(f=>f.state=="dead"))over="Victory!";
+}
+const clock=new T.Clock();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(.05,clock.getDelta())||.016;
+  if(!renderer.xr.isPresenting){
+    swing=Math.max(0,swing-dt*3);
+    const s=Math.sin((1-swing)*Math.PI)*(swing?1:0);
+    flat.position.set(keys.Space?0:.25-s*.4,keys.Space?-.3:-.3+s*.1,-.45-s*.4);
+    flat.rotation.set(keys.Space?0:.5-s*.5,keys.Space?1.3:s*1.4,0);
+  }
+  if(renderer.xr.isPresenting)menuInput(dt);
+  hud.visible=cfg.hud=="On"||!!over;
+  // solo play pauses behind the menu; multiplayer keeps going
+  if(!over){
+    if(!panel.visible)move(dt);
+    if(!panel.visible||guest||conns.length)fight(dt);
+  }
+  sendIn-=dt;
+  if(sendIn<0){
+    sendIn=.07;
+    if(guest){if(host&&host.open)host.send(mePacket())}
+    else if(conns.length){
+      const w={type:"world",left,over,time,mates:[mePacket(),...Object.entries(mates).map(([id,m])=>({id,h:m.g.position.toArray(),s:m.sw.position.toArray(),q:m.sw.quaternion.toArray(),down:m.down}))],foes:foes.map(f=>[f.id,f.g.position.x,f.g.position.z,f.g.rotation.y,f.state,f.t,f.walk])};
+      conns.forEach(c=>{if(c.open)c.send(w)});
+    }
+  }
+  // death falls and sparks keep playing after the match ends
+  if(over)foes.forEach(f=>{if(f.state=="dead"){f.t+=dt;const u=Math.min(1,f.t/.9);f.body.rotation.x=-Math.PI/2*u*u;f.body.position.y=.18*u}});
+  bits=bits.filter(b=>{b.life-=dt;b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);if(b.life>0)return true;scene.remove(b.m);return false});
+  const alive=left+foes.filter(f=>f.state!="dead").length;
+  write(over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nRivals: "+alive+"  Players: "+players()+"  Kills: "+kills);
+  flames.forEach((f,i)=>f.scale.y=1+Math.sin(clock.elapsedTime*11+i)*.25);
+  renderer.render(scene,camera);
+});
+
+const btn=$("vr");
+function noVR(why){btn.disabled=true;btn.textContent=why}
+if(!window.isSecureContext)noVR("Open the https web address, not the file");
+else if(!navigator.xr)noVR("Open this page in the Meta Quest Browser");
+else navigator.xr.isSessionSupported("immersive-vr").then(ok=>{
+  if(!ok)return noVR("This browser has no VR");
+  btn.disabled=false;btn.textContent="Enter VR";
+}).catch(e=>noVR("VR blocked: "+e.name));
+btn.onclick=async()=>{
+  try{
+    wake();
+    const ses=await navigator.xr.requestSession("immersive-vr",{optionalFeatures:["local-floor"]});
+    ses.addEventListener("end",()=>{panel.visible=false;flat.add(mine);camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);hasLast=false});
+    await renderer.xr.setSession(ses);
+    hasLast=false;reset();
+  }catch(e){btn.textContent="VR failed: "+e.message+" (tap to retry)"}
+};
+addEventListener("resize",()=>{if(renderer.xr.isPresenting)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
