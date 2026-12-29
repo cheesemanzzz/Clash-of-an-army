@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clash of an Army VR</title>
+<style>
+body{margin:0;overflow:hidden;background:#111;font:18px Georgia,serif}
+#bar{position:fixed;left:12px;bottom:12px;color:#fff;background:#000a;padding:10px;border-radius:6px}
+button{font:inherit;padding:8px 16px}
+</style></head><body>
+<div id="bar"><button id="vr" disabled>VR not available here</button>
+<div>Desktop test: WASD move, Q/E turn, click swing, hold Space block, R restart.</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,V=()=>new T.Vector3();
+const renderer=new T.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;document.body.appendChild(renderer.domElement);
+const scene=new T.Scene();scene.background=new T.Color(0x9fb0b8);scene.fog=new T.Fog(0x9fb0b8,8,34);
+const camera=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,100),rig=new T.Group();
+camera.position.y=1.6;rig.add(camera);scene.add(rig);
+const sun=new T.DirectionalLight(0xffdca8,1);sun.position.set(4,8,3);
+scene.add(sun,new T.HemisphereLight(0xcfe0ff,0x40361f,.8));
+const M=c=>new T.MeshStandardMaterial({color:c,roughness:.85});
+const iron=M(0xaab2b8),wood=M(0x4a3423),skin=M(0xc99a78),red=M(0x8c1c2b),leaf=M(0x2b4a2e),dark=M(0x33281f);
+function add(geo,mat,x,y,z,p=scene){const m=new T.Mesh(geo,mat);m.position.set(x,y,z);p.add(m);return m}
+const box=(w,h,d)=>new T.BoxGeometry(w,h,d),cyl=(a,b,h)=>new T.CylinderGeometry(a,b,h,10);
+
+add(new T.CircleGeometry(60,40),M(0x61703a),0,0,0).rotation.x=-Math.PI/2;
+for(let i=0;i<160;i++){
+  const a=Math.random()*7,r=9+Math.random()*24,x=Math.sin(a)*r,z=Math.cos(a)*r;
+  add(cyl(.12,.2,2),wood,x,1,z);add(cyl(0,1.1,2.8),leaf,x,3,z);
+}
+const ring=add(new T.CylinderGeometry(1,1,.8,64,1,true),new T.MeshBasicMaterial({color:0xff6a14,transparent:true,opacity:.6,side:T.DoubleSide}),0,.4,0);
+
+// Sword points down its own -Z axis
+function sword(){
+  const g=new T.Group();
+  add(box(.045,.012,.8),iron,0,0,-.5,g);add(box(.2,.03,.03),dark,0,0,-.09,g);add(box(.035,.035,.18),wood,0,0,0,g);
+  return g;
+}
+const mine=sword(),flat=new T.Group();camera.add(flat);flat.add(mine);
+const hands=[0,1].map(i=>{
+  const grip=renderer.xr.getControllerGrip(i),ctl=renderer.xr.getController(i);rig.add(grip,ctl);
+  const h={grip,pad:null,side:""};
+  add(box(.07,.07,.1),skin,0,0,.02,grip);
+  ctl.addEventListener("connected",e=>{h.pad=e.data.gamepad;h.side=e.data.handedness;if(h.side=="right")grip.add(mine)});
+  ctl.addEventListener("selectstart",()=>{if(over)reset()});
+  return h;
+});
+
+const hudC=document.createElement("canvas");hudC.width=512;hudC.height=128;
+const hudT=new T.CanvasTexture(hudC);
+const hud=new T.Sprite(new T.SpriteMaterial({map:hudT,depthTest:false}));
+hud.scale.set(.8,.2,1);hud.position.set(0,.42,-1.4);camera.add(hud);
+let shown="";
+function write(t){
+  if(t==shown)return;shown=t;
+  const c=hudC.getContext("2d");c.clearRect(0,0,512,128);c.fillStyle="#000a";c.fillRect(0,0,512,128);
+  c.fillStyle="#fff";c.font="34px Georgia";c.textAlign="center";
+  t.split("\n").forEach((l,i)=>c.fillText(l,256,50+i*46));hudT.needsUpdate=true;
+}
+
+let audio;
+function sound(freq,len,type="square",vol=.2){
+  if(!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq/3,t+len);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g);g.connect(audio.destination);o.start();o.stop(t+len);
+}
+const wake=()=>{audio=audio||new AudioContext();audio.resume()};
+function buzz(s,ms){hands.forEach(h=>{const a=h.pad&&h.pad.hapticActuators;if(a&&a[0])a[0].pulse(s,ms)})}
+
+let foes=[],left,hp,over,time,spawnIn;
+function spawn(){
+  const g=new T.Group(),a=Math.random()*7;
+  g.position.set(Math.sin(a)*7,0,Math.cos(a)*7);
+  [-.11,.11].forEach(x=>add(cyl(.09,.07,.85),dark,x,.43,0,g));
+  add(cyl(.22,.18,.65),red,0,1.17,0,g);add(new T.SphereGeometry(.14,16,12),skin,0,1.68,0,g);
+  add(cyl(.03,.16,.16),iron,0,1.83,0,g);
+  [-.3,.3].forEach(x=>add(cyl(.055,.045,.6),red,x,1.15,0,g));
+  const arm=new T.Group();arm.position.set(.32,1.3,.1);g.add(arm);
+  const s=sword();s.rotation.y=Math.PI;arm.add(s);
+  scene.add(g);foes.push({g,arm,hp:60,state:"walk",t:0,cool:0});left--;
+}
+function reset(){
+  foes.forEach(f=>scene.remove(f.g));foes=[];left=11;hp=100;over="";time=0;spawnIn=3;
+  rig.position.set(0,0,0);
+}
+reset();
+
+const keys={};let swing=0;
+addEventListener("keydown",e=>{keys[e.code]=true;wake();if(e.code=="KeyR")reset()});
+addEventListener("keyup",e=>keys[e.code]=false);
+renderer.domElement.addEventListener("pointerdown",()=>{wake();if(!swing)swing=1});
+
+const head=V(),fwd=V(),pts=[0,1,2,3].map(V),last=V(),guard=V();
+let snapped=false,hasLast=false;
+function move(dt){
+  let x=(keys.KeyD?1:0)-(keys.KeyA?1:0),z=(keys.KeyS?1:0)-(keys.KeyW?1:0),turn=((keys.KeyQ?1:0)-(keys.KeyE?1:0))*dt*2;
+  for(const h of hands){
+    if(!h.pad)continue;
+    const ax=h.pad.axes[2]||0,ay=h.pad.axes[3]||0;
+    if(h.side=="left"&&Math.hypot(ax,ay)>.2){x=ax;z=ay}
+    if(h.side=="right"){
+      if(Math.abs(ax)>.7&&!snapped){turn=-Math.sign(ax)*Math.PI/6;snapped=true}
+      if(Math.abs(ax)<.3)snapped=false;
+    }
+  }
+  camera.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
+  rig.position.x+=(-fwd.z*x-fwd.x*z)*2.2*dt;rig.position.z+=(fwd.x*x-fwd.z*z)*2.2*dt;
+  if(turn){
+    camera.getWorldPosition(head);
+    rig.position.sub(head).applyAxisAngle(T.Object3D.DefaultUp,turn).add(head);rig.rotation.y+=turn;
+  }
+}
+function fight(dt){
+  time+=dt;
+  camera.getWorldPosition(head);
+  mine.updateWorldMatrix(true,false);
+  pts.forEach((p,i)=>mine.localToWorld(p.set(0,0,-.2-i*.23)));
+  // speed is measured relative to the player, so walking alone does no damage
+  const tip=pts[3].clone().sub(rig.position),speed=hasLast?tip.distanceTo(last)/dt:0;
+  last.copy(tip);hasLast=true;
+  const radius=Math.max(5,18-time*.08);ring.scale.set(radius,1,radius);
+  if(Math.hypot(head.x,head.z)>radius)hp-=12*dt;
+  spawnIn-=dt;
+  if(spawnIn<0&&left&&foes.filter(f=>f.state!="dead").length<2){spawn();spawnIn=4}
+  for(const f of foes){
+    f.t+=dt;f.cool-=dt;
+    if(f.state=="dead"){f.g.rotation.x=Math.max(-Math.PI/2,f.g.rotation.x-dt*4);continue}
+    const p=f.g.position,dx=head.x-p.x,dz=head.z-p.z,d=Math.hypot(dx,dz)||1;
+    f.g.rotation.y=Math.atan2(dx,dz);
+    const hit=pts.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<.28&&q.y<1.85&&q.y>.2);
+    if(hit&&speed>1.8&&f.cool<0){
+      f.hp-=Math.min(35,speed*7)*(hit.y>1.52?2:1);f.cool=.4;
+      sound(140,.2,"sawtooth",.4);buzz(.8,80);p.x-=dx/d*.15;p.z-=dz/d*.15;
+      if(f.hp<=0){f.state="dead";sound(80,.6,"sawtooth",.4);continue}
+    }
+    if(f.state=="walk"){
+      f.arm.rotation.x=0;
+      if(d>1.2){p.x+=dx/d*1.3*dt;p.z+=dz/d*1.3*dt}else{f.state="windup";f.t=0}
+    }else if(f.state=="windup"){
+      f.arm.rotation.x=-Math.min(1,f.t/.6)*2;
+      if(f.t>.9){f.state="strike";f.t=0}
+    }else if(f.state=="strike"){
+      f.arm.rotation.x=-2+f.t/.2*2.6;
+      if(f.t>.2){
+        guard.set(head.x-dx/d*.45,head.y-.3,head.z-dz/d*.45);
+        const blocked=keys.Space||pts.some(q=>q.distanceTo(guard)<.45);
+        if(d<1.5){
+          if(blocked){sound(900,.25);buzz(1,120)}else{hp-=15;sound(90,.3,"sawtooth",.5);buzz(.5,250)}
+        }
+        f.state="rest";f.t=blocked?-.8:0;
+      }
+    }else if(f.t>.8){f.state="walk"}
+  }
+  if(hp<=0)over="You have fallen.";
+  else if(!left&&foes.every(f=>f.state=="dead"))over="You are the last one standing.";
+}
+const clock=new T.Clock();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(.05,clock.getDelta())||.016;
+  if(!renderer.xr.isPresenting){
+    swing=Math.max(0,swing-dt*3);
+    const s=Math.sin((1-swing)*Math.PI)*(swing?1:0);
+    flat.position.set(keys.Space?0:.25-s*.4,keys.Space?-.3:-.3+s*.1,-.45-s*.4);
+    flat.rotation.set(keys.Space?0:.5-s*.5,keys.Space?1.3:s*1.4,0);
+  }
+  if(!over){move(dt);fight(dt)}
+  const alive=left+foes.filter(f=>f.state!="dead").length;
+  write(over?over+"\nPull trigger (or R) to restart":"Health "+Math.max(0,Math.ceil(hp))+"\nRivals left: "+alive);
+  renderer.render(scene,camera);
+});
+
+const btn=document.getElementById("vr");
+if(navigator.xr)navigator.xr.isSessionSupported("immersive-vr").then(ok=>{
+  if(!ok)return;
+  btn.disabled=false;btn.textContent="Enter VR";
+  btn.onclick=async()=>{
+    wake();
+    const s=await navigator.xr.requestSession("immersive-vr",{optionalFeatures:["local-floor"]});
+    camera.add(hud);
+    s.addEventListener("end",()=>{flat.add(mine);camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);hasLast=false});
+    await renderer.xr.setSession(s);
+    hasLast=false;reset();
+  };
+});
+addEventListener("resize",()=>{if(renderer.xr.isPresenting)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
