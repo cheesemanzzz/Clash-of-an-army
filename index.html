@@ -11,7 +11,7 @@ button{font:inherit;padding:8px 16px}
 <div id="bar"><div>Class <select id="cls"></select> Room <input id="room" size="8" placeholder="code">
 <button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div>
 <button id="vr" disabled>Checking VR…</button>
-<div>VR: hold grips and swing arms to run. Desktop: WASD, Q/E turn, click swing, Space block, R restart.</div></div>
+<div>VR: hold grips and swing arms to run, hold B for settings. Desktop: WASD, Q/E turn, click swing, Space block, R restart.</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
@@ -72,7 +72,7 @@ const hands=[0,1].map(i=>{
   const h={grip,pad:null,side:"",last:V(),held:false};
   add(box(.07,.07,.1),skin,0,0,.02,grip);
   ctl.addEventListener("connected",e=>{h.pad=e.data.gamepad;h.side=e.data.handedness;if(h.side=="right")grip.add(mine)});
-  ctl.addEventListener("selectstart",()=>{if(over)reset()});
+  ctl.addEventListener("selectstart",()=>{if(panel.visible)pick();else if(over)reset()});
   return h;
 });
 
@@ -89,14 +89,14 @@ function write(t){
 }
 let audio;
 function sound(freq,len,type="square",vol=.2){
-  if(!audio)return;
+  if(!audio||cfg.sound=="Off")return;
   const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
   o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq/3,t+len);
   g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
   o.connect(g);g.connect(audio.destination);o.start();o.stop(t+len);
 }
 const wake=()=>{audio=audio||new AudioContext();audio.resume()};
-function buzz(s,ms){hands.forEach(h=>{const a=h.pad&&h.pad.hapticActuators;if(a&&a[0])a[0].pulse(s,ms)})}
+function buzz(s,ms){if(cfg.buzz=="Off")return;hands.forEach(h=>{const a=h.pad&&h.pad.hapticActuators;if(a&&a[0])a[0].pulse(s,ms)})}
 
 const sparkGeo=box(.035,.035,.035),sparkMat=new T.MeshBasicMaterial({color:0xffc040});
 let bits=[];
@@ -200,8 +200,91 @@ function reset(){
 }
 reset();
 
+
+// Settings menu: hold B (desktop: M)
+const OPTS=[["weapon","Weapon",["Sword","Axe","Spear"]],["turn","Turning",["Snap","Smooth","Off"]],["angle","Snap angle",[30,45,90]],["run","Arm-swing running",["On","Off"]],["buzz","Vibration",["On","Off"]],["sound","Sound",["On","Off"]],["hud","Health display",["On","Off"]]];
+let cfg={};try{cfg=JSON.parse(localStorage.getItem("cfg"))||{}}catch(e){}
+OPTS.forEach(([k,,v])=>{if(!v.includes(cfg[k]))cfg[k]=k=="angle"?30:v[0]});
+const setC=document.createElement("canvas");setC.width=640;setC.height=760;
+const setT=new T.CanvasTexture(setC);
+const panel=new T.Mesh(new T.PlaneGeometry(.8,.95),new T.MeshBasicMaterial({map:setT,transparent:true,depthTest:false,fog:false}));
+panel.renderOrder=10;panel.visible=false;scene.add(panel);
+let row=0,bTime=0,bDone=false,stickDone=false;
+const WEAPONS={Sword:{dmg:1,from:.2,to:.89},Axe:{dmg:1.35,from:.45,to:.75},Spear:{dmg:.8,from:.5,to:1.35}}; // damage, hit zone along the weapon
+function equip(){
+  while(mine.children.length)mine.remove(mine.children[0]);
+  if(cfg.weapon=="Sword"){const sw=sword();while(sw.children.length)mine.add(sw.children[0]);return}
+  if(cfg.weapon=="Axe"){
+    add(box(.035,.035,.8),wood,0,0,-.3,mine);
+    add(box(.24,.035,.18),iron,.09,0,-.62,mine);
+  }else{
+    add(box(.028,.028,1.45),wood,0,0,-.5,mine);
+    add(new T.ConeGeometry(.05,.22,4),iron,0,0,-1.33,mine).rotation.x=-Math.PI/2;
+  }
+}
+let digit=0,netShown="";
+if(!/^\d{4}$/.test(cfg.code))cfg.code=String(Math.floor(rnd(1000,10000)));
+const setting=([k,n,v])=>({name:n,value:()=>cfg[k],use(){cfg[k]=v[(v.indexOf(cfg[k])+1)%v.length];save("cfg",JSON.stringify(cfg));if(k=="weapon"){equip();hasLast=false}}});
+const online=isHost=>{$("room").value=cfg.code;save("cfg",JSON.stringify(cfg));start(isHost)};
+const ROWS=[
+  {name:"Class (restarts)",value:()=>cls[0],use(){
+    const open=CLASSES.filter(c=>kills>=c[1]);cls=open[(open.indexOf(cls)+1)%open.length];menu();
+    if(guest)hp=cls[2];else reset();
+  }},
+  setting(OPTS[0]),
+  {name:"Room code",value:()=>[...cfg.code].map((d,i)=>i==digit?"["+d+"]":d).join(" "),use(){
+    const d=[...cfg.code];d[digit]=(+d[digit]+1)%10;cfg.code=d.join("");save("cfg",JSON.stringify(cfg));
+  }},
+  {name:"Host game",value:()=>"",use:()=>online(true)},
+  {name:"Join game",value:()=>"",use:()=>online(false)},
+  ...OPTS.slice(1).map(setting),
+  {name:"Close",value:()=>"",use:()=>toggleMenu()}
+];
+function drawMenu(){
+  const c=setC.getContext("2d");c.clearRect(0,0,640,760);c.fillStyle="#000d";c.fillRect(0,0,640,760);
+  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Menu",30,55);
+  c.font="28px Georgia";
+  ROWS.forEach((r,i)=>{
+    const y=105+i*46;
+    if(i==row){c.fillStyle="#6b5434";c.fillRect(15,y-32,610,44)}
+    c.fillStyle="#fff";c.fillText(r.name,30,y);c.fillText(String(r.value()),420,y);
+  });
+  c.font="22px Georgia";c.fillStyle="#ffc040";
+  const next=CLASSES.find(k=>kills<k[1]);
+  netShown=$("net").textContent;
+  c.fillText(next?"Next class: "+next[0]+" at "+next[1]+" kills":"All classes unlocked",30,670);
+  c.fillText(netShown,30,702,580);
+  c.fillStyle="#bbb";c.fillText("Stick: choose (left/right: code digit)  Trigger: change",30,740,580);
+  setT.needsUpdate=true;
+}
+function toggleMenu(){
+  panel.visible=!panel.visible;hasLast=false;hands.forEach(h=>h.held=false);
+  if(!panel.visible)return;
+  camera.getWorldPosition(head);camera.getWorldDirection(fwd);fwd.y=0;fwd.normalize();
+  panel.position.copy(head).addScaledVector(fwd,1.2);panel.lookAt(head.x,panel.position.y,head.z);
+  row=0;drawMenu();
+}
+function step(d){row=(row+d+ROWS.length)%ROWS.length;drawMenu()}
+function side(d){if(ROWS[row].name=="Room code"){digit=(digit+d+4)%4;drawMenu()}}
+function pick(){ROWS[row].use();if(panel.visible)drawMenu()}
+equip();
+function menuInput(dt){
+  let b=false,x=0,y=0;
+  for(const h of hands){
+    if(!h.pad)continue;
+    if(h.side=="right"&&h.pad.buttons[5]&&h.pad.buttons[5].pressed)b=true;
+    const ax=h.pad.axes[2]||0;if(Math.abs(ax)>Math.abs(x))x=ax;
+    const ay=h.pad.axes[3]||0;if(Math.abs(ay)>Math.abs(y))y=ay;
+  }
+  if(!b){bTime=0;bDone=false}
+  else if(!bDone&&(bTime+=dt)>.6){bDone=true;toggleMenu()}
+  if(Math.max(Math.abs(x),Math.abs(y))<.3)stickDone=false;
+  else if(panel.visible&&!stickDone&&Math.max(Math.abs(x),Math.abs(y))>.7){stickDone=true;if(Math.abs(y)>Math.abs(x))step(Math.sign(y));else side(Math.sign(x))}
+  if(panel.visible&&netShown!=$("net").textContent)drawMenu();
+}
+
 const keys={};let swing=0;
-addEventListener("keydown",e=>{keys[e.code]=true;wake();if(e.code=="KeyR")reset()});
+addEventListener("keydown",e=>{keys[e.code]=true;wake();if(e.code=="KeyR")reset();if(e.code=="KeyM")toggleMenu();if(panel.visible){if(e.code=="ArrowUp")step(-1);if(e.code=="ArrowDown")step(1);if(e.code=="ArrowLeft")side(-1);if(e.code=="ArrowRight")side(1)}if(panel.visible&&e.code=="Enter")pick()});
 addEventListener("keyup",e=>keys[e.code]=false);
 renderer.domElement.addEventListener("pointerdown",()=>{wake();if(!swing)swing=1});
 
@@ -212,11 +295,12 @@ function move(dt){
   for(const h of hands){
     if(!h.pad)continue;
     const held=!!(h.pad.buttons[1]&&h.pad.buttons[1].pressed);
-    if(held&&h.held)run+=h.grip.position.distanceTo(h.last)/dt;
+    if(held&&h.held&&cfg.run=="On")run+=h.grip.position.distanceTo(h.last)/dt;
     h.held=held;h.last.copy(h.grip.position);
     const ax=h.pad.axes[2]||0;
     if(h.side=="right"){
-      if(Math.abs(ax)>.7&&!snapped){turn=-Math.sign(ax)*Math.PI/6;snapped=true;hasLast=false}
+      if(cfg.turn=="Smooth"&&Math.abs(ax)>.25)turn=-ax*dt*2;
+      if(cfg.turn=="Snap"&&Math.abs(ax)>.7&&!snapped){turn=-Math.sign(ax)*cfg.angle*Math.PI/180;snapped=true;hasLast=false}
       if(Math.abs(ax)<.3)snapped=false;
     }
   }
@@ -255,8 +339,9 @@ function fight(dt){
   time+=dt;
   camera.getWorldPosition(head);
   mine.updateWorldMatrix(true,false);
-  pts.forEach((p,i)=>mine.localToWorld(p.set(0,0,-.2-i*.23)));
-  const tip=pts[3].clone().sub(rig.position),speed=hasLast?tip.distanceTo(last)/dt:0;
+  const w=WEAPONS[cfg.weapon];
+  pts.forEach((p,i)=>mine.localToWorld(p.set(0,0,-w.from-i*(w.to-w.from)/3)));
+  const tip=rig.worldToLocal(pts[3].clone()),speed=hasLast?tip.distanceTo(last)/dt:0;
   last.copy(tip);hasLast=true;
   const radius=Math.max(5,18-time*.08);ring.scale.set(radius,1,radius);
   if(hp>0&&Math.hypot(head.x,head.z)>radius)hp-=12*dt;
@@ -266,7 +351,7 @@ function fight(dt){
     if(f.state=="dead"){fall(f);continue}
     const p=f.g.position,hit=f.cool<0&&hitBy(f);
     if(hit){
-      const dmg=Math.min(35,speed*7)*(hit.y>1.52?2:1)*cls[3];
+      const dmg=Math.min(35,speed*7)*(hit.y>1.52?2:1)*cls[3]*w.dmg;
       buzz(.8,80);
       if(guest){host.send({type:"hit",id:f.id,dmg});f.cool=.4}
       else{sparks(hit);sound(140,.2,"sawtooth",.4);strikeFoe(f,dmg,"host");continue}
@@ -306,7 +391,13 @@ renderer.setAnimationLoop(()=>{
     flat.position.set(keys.Space?0:.25-s*.4,keys.Space?-.3:-.3+s*.1,-.45-s*.4);
     flat.rotation.set(keys.Space?0:.5-s*.5,keys.Space?1.3:s*1.4,0);
   }
-  if(!over){move(dt);fight(dt)}
+  if(renderer.xr.isPresenting)menuInput(dt);
+  hud.visible=cfg.hud=="On"||!!over;
+  // solo play pauses behind the menu; multiplayer keeps going
+  if(!over){
+    if(!panel.visible)move(dt);
+    if(!panel.visible||guest||conns.length)fight(dt);
+  }
   sendIn-=dt;
   if(sendIn<0){
     sendIn=.07;
@@ -337,7 +428,7 @@ btn.onclick=async()=>{
   try{
     wake();
     const ses=await navigator.xr.requestSession("immersive-vr",{optionalFeatures:["local-floor"]});
-    ses.addEventListener("end",()=>{flat.add(mine);camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);hasLast=false});
+    ses.addEventListener("end",()=>{panel.visible=false;flat.add(mine);camera.position.set(0,1.6,0);camera.rotation.set(0,0,0);hasLast=false});
     await renderer.xr.setSession(ses);
     hasLast=false;reset();
   }catch(e){btn.textContent="VR failed: "+e.message+" (tap to retry)"}
