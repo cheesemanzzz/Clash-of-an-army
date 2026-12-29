@@ -9,7 +9,7 @@ body{margin:0;overflow:hidden;background:#111;font:18px Georgia,serif}
 button{font:inherit;padding:8px 16px}
 </style></head><body>
 <div id="bar"><div>Class <select id="cls"></select> Room <input id="room" size="8" placeholder="code">
-<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div><div><b>Version 7: armor and blocking</b></div>
+<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div><div><b>Version 8: lobby, bosses, clashing</b></div>
 <button id="vr" disabled>Checking VR…</button>
 <div>VR: hold grips and swing arms to run, hold B for settings. Desktop: WASD, Q/E turn, click swing, Space block, R restart.</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -35,9 +35,10 @@ function paint(w,h,fn){const c=document.createElement("canvas");c.width=w;c.heig
 function speckle(base,shades,n){return paint(256,256,c=>{c.fillStyle=base;c.fillRect(0,0,256,256);for(let i=0;i<n;i++){c.fillStyle=shades[i%shades.length];c.fillRect(rnd(0,256),rnd(0,256),rnd(1,4),rnd(1,6))}})}
 const groundTex=speckle("#5d6b36",["#71813f","#4a5529","#8a8449","#6b5434"],6000);
 groundTex.wrapS=groundTex.wrapT=T.RepeatWrapping;groundTex.repeat.set(30,30);
-add(new T.CircleGeometry(60,48),new T.MeshStandardMaterial({map:groundTex,roughness:1}),0,0,0).rotation.x=-Math.PI/2;
+const groundMat=new T.MeshStandardMaterial({map:groundTex,roughness:1});
+add(new T.CircleGeometry(60,48),groundMat,0,0,0).rotation.x=-Math.PI/2;
 const sky=paint(4,256,c=>{const g=c.createLinearGradient(0,0,0,256);g.addColorStop(0,"#3d5f86");g.addColorStop(.38,"#c99c7c");g.addColorStop(.5,"#9fb0b8");c.fillStyle=g;c.fillRect(0,0,4,256)});
-add(new T.SphereGeometry(80,24,16),new T.MeshBasicMaterial({map:sky,side:T.BackSide,fog:false}),0,0,0);
+const dome=add(new T.SphereGeometry(80,24,16),new T.MeshBasicMaterial({map:sky,side:T.BackSide,fog:false}),0,0,0);
 const dummy=new T.Object3D();
 function scatter(geo,mat,spots,y){
   const m=new T.InstancedMesh(geo,mat,spots.length);
@@ -72,7 +73,7 @@ const hands=[0,1].map(i=>{
   const grip=renderer.xr.getControllerGrip(i),ctl=renderer.xr.getController(i);rig.add(grip,ctl);
   const h={grip,pad:null,side:"",last:V(),held:false};
   add(box(.07,.07,.1),skin,0,0,.02,grip);
-  ctl.addEventListener("connected",e=>{h.pad=e.data.gamepad;h.side=e.data.handedness;if(h.side=="right")grip.add(mine)});
+  ctl.addEventListener("connected",e=>{h.pad=e.data.gamepad;h.side=e.data.handedness;if(h.side=="right")grip.add(mine);if(h.side=="left"){grip.add(myShield);myShield.position.set(0,0,-.08)}});
   ctl.addEventListener("selectstart",()=>{if(panel.visible)pick();else if(over)reset()});
   return h;
 });
@@ -141,7 +142,8 @@ function start(isHost){
     conns.push(c);c.on("open",()=>left+=6);
     c.on("data",d=>{
       if(d.type=="me")place(c.peer,d);
-      if(d.type=="hit"){const f=foes.find(f=>f.id==d.id);if(f)strikeFoe(f,d.dmg,c.peer)}
+      if(d.type=="hit"){const f=foes.find(f=>f.id==d.id);if(f)strikeFoe(f,d.dmg,c.peer,d.wpn)}
+      if(d.type=="clash"){const f=foes.find(f=>f.id==d.id);if(f)stagger(f)}
     });
     c.on("close",()=>{drop(c.peer);conns=conns.filter(x=>x!=c)});
   });
@@ -156,28 +158,38 @@ function popup(p,text,color){
   bits.push({m,v:new T.Vector3(0,3,0),life:.7});
 }
 function clang(p,text="BLOCKED"){sparks(p);sound(1400,.15,"triangle",.3);popup(p,text,text=="ARMOR"?"#cfd8e0":"#ffd040")}
-function strikeFoe(f,dmg,by){
+function strikeFoe(f,dmg,by,wpn){
   if(f.state=="dead"||f.cool>0)return;
   f.cool=.4;
-  if(f.state!="strike"&&Math.random()<.4+.45*skill()){f.guard=.6;clang(V().set(f.g.position.x,1.25,f.g.position.z));return}
+  if(wpn!="Axe"&&f.state!="strike"&&f.state!="stagger"&&(f.guard>0||Math.random()<.4+.45*skill())){f.guard=.6;clang(V().set(f.g.position.x,1.25,f.g.position.z));return}
+  if(wpn=="Spear"){const p=f.g.position,d=Math.hypot(p.x,p.z)||1,a=f.g.rotation.y;p.x-=Math.sin(a)*.7;p.z-=Math.cos(a)*.7}
   f.hp-=dmg;popup(V().set(f.g.position.x,1.7,f.g.position.z),"-"+Math.round(dmg),"#ff5040");
   if(f.hp<=0){f.state="dead";f.t=0;left++;if(by=="host")credit();else conns.forEach(c=>{if(c.peer==by)c.send({type:"kill"})})}
 }
-function attacked(dx,dz){
+function stagger(f){if(f.state!="dead"){f.state="stagger";f.t=0;f.guard=0}}
+const theirs=V();
+function clashes(f){ // your blade meets their sword
+  if(f.state!="windup"&&f.state!="strike")return false;
+  const h=f.arms[1].hand;h.updateWorldMatrix(true,false);
+  return[.25,.45,.65,.85].some(z=>{h.localToWorld(theirs.set(0,0,z));return pts.some(q=>q.distanceTo(theirs)<.2)});
+}
+function attacked(dx,dz,m=1){
   if(hp<=0)return;
   camera.getWorldPosition(head);
   guard.set(head.x-dx*.45,head.y-.3,head.z-dz*.45);
-  if(keys.Space||pts.some(q=>q.distanceTo(guard)<.45)){sound(900,.25);buzz(1,120);sparks(guard)}
-  else{hp-=12+3*players();sound(90,.3,"sawtooth",.5);buzz(.5,250)}
+  const sh=cfg.weapon=="Sword+Shield"&&myShield.getWorldPosition(V()).distanceTo(guard)<.6;
+  if(sh)hp=Math.min(cls[2],hp+4);
+  if(sh||keys.Space||pts.some(q=>q.distanceTo(guard)<.45)){sound(900,.25);buzz(1,120);sparks(guard)}
+  else{hp-=(12+3*players())*m;sound(90,.3,"sawtooth",.5);buzz(.5,250)}
 }
 function receive(d){
   if(d.type=="kill")credit();
-  if(d.type=="strike")attacked(d.dx,d.dz);
+  if(d.type=="strike")attacked(d.dx,d.dz,d.m);
   if(d.type!="world")return;
-  left=d.left;over=d.over;time=d.time;
+  left=d.left;over=d.over;time=d.time;lobby=d.lobby;if(d.map!=cfg.map){cfg.map=d.map;setMap()}
   const seen={};
-  d.foes.forEach(([id,x,z,r,state,t,walk,block])=>{
-    let f=foes.find(f=>f.id==id);if(!f){spawn(id);f=foes[foes.length-1];left=d.left}
+  d.foes.forEach(([id,x,z,r,state,t,walk,block,boss])=>{
+    let f=foes.find(f=>f.id==id);if(!f){spawn(id,boss);f=foes[foes.length-1];left=d.left}
     f.g.position.set(x,0,z);f.g.rotation.y=r;
     if(f.state!=state&&(state=="stagger"||state=="dead")){sparks(V().set(x,1.3,z));sound(120,.3,"sawtooth",.3)}
     if(block>0&&!(f.guard>0))clang(V().set(x,1.25,z));
@@ -187,8 +199,8 @@ function receive(d){
   d.mates.forEach(m=>{if(m.id!=myId)place(m.id,m)});
   Object.keys(mates).forEach(id=>{if(!d.mates.some(m=>m.id==id))drop(id)});
 }
-let foes=[],left,hp,over,time,spawnIn;
-function spawn(id=nextId++){
+let foes=[],left,hp,over,time,spawnIn,lobby=true,nextBoss,riposte=0;
+function spawn(id=nextId++,boss=0){
   const g=new T.Group(),a=rnd(0,7);
   g.position.set(Math.sin(a)*7,0,Math.cos(a)*7);
   const shade=add(new T.CircleGeometry(.45,20),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.35,depthWrite:false}),0,.012,0,g);shade.rotation.x=-Math.PI/2;
@@ -203,18 +215,19 @@ function spawn(id=nextId++){
   const arms=[.3,-.3].map(x=>{const sh=group(body,x,1.4,0);add(ball(.1),iron,0,0,0,sh);add(cyl(.055,.05,.32),tunic,0,-.16,0,sh);const el=group(sh,0,-.31,0);add(cyl(.045,.04,.28),skin,0,-.14,0,el);const hand=group(el,0,-.29,0);add(ball(.055),skin,0,0,0,hand);return{sh,el,hand}});
   const s=sword();s.rotation.y=Math.PI;arms[1].hand.add(s);arms[0].hand.rotation.x=1.5;
   const shield=add(cyl(.27,.27,.05),wood,0,.05,.08,arms[0].hand);shield.rotation.x=Math.PI/2;add(ball(.07),iron,0,.05,.12,arms[0].hand);
-  scene.add(g);foes.push({id,g,body,shade,legs,arms,cape,hp:45+15*players(),state:"walk",t:0,cool:0,walk:0,guard:0});
+  g.scale.setScalar(boss?1.35:1);
+  scene.add(g);foes.push({id,g,body,shade,legs,arms,cape,boss,hp:(45+15*players())*DIFF[cfg.diff]*(boss?2+boss:1),state:"walk",t:0,cool:0,walk:0,guard:0});
 }
 function reset(){
   if(guest){hp=cls[2];rig.position.set(0,0,0);return}
-  foes.forEach(f=>scene.remove(f.g));foes=[];left=0;hp=cls[2];over="";time=0;spawnIn=3;
+  foes.forEach(f=>scene.remove(f.g));foes=[];left=0;nextBoss=10;riposte=0;hp=cls[2];over="";time=0;spawnIn=3;
   rig.position.set(0,0,0);
 }
 reset();
 
 
 // Settings menu: hold B (desktop: M)
-const OPTS=[["weapon","Weapon",["Sword","Axe","Spear"]],["turn","Turning",["Snap","Smooth","Off"]],["angle","Snap angle",[30,45,90]],["run","Arm-swing running",["On","Off"]],["buzz","Vibration",["On","Off"]],["sound","Sound",["On","Off"]],["hud","Health display",["On","Off"]]];
+const OPTS=[["weapon","Weapon",["Sword","Axe","Spear","Sword+Shield"]],["turn","Turning",["Snap","Smooth","Off"]],["angle","Snap angle",[30,45,90]],["run","Arm-swing running",["On","Off"]],["buzz","Vibration",["On","Off"]],["sound","Sound",["On","Off"]],["hud","Health display",["On","Off"]]];
 let cfg={};try{cfg=JSON.parse(localStorage.getItem("cfg"))||{}}catch(e){}
 OPTS.forEach(([k,,v])=>{if(!v.includes(cfg[k]))cfg[k]=k=="angle"?30:v[0]});
 const setC=document.createElement("canvas");setC.width=640;setC.height=760;
@@ -222,10 +235,22 @@ const setT=new T.CanvasTexture(setC);
 const panel=new T.Mesh(new T.PlaneGeometry(.8,.95),new T.MeshBasicMaterial({map:setT,transparent:true,depthTest:false,fog:false}));
 panel.renderOrder=10;panel.visible=false;scene.add(panel);
 let row=0,bTime=0,bDone=false,stickDone=false;
-const WEAPONS={Sword:{dmg:1,from:.2,to:.89},Axe:{dmg:1.35,from:.45,to:.75},Spear:{dmg:.8,from:.5,to:1.35}}; // damage, hit zone along the weapon
+const MAPS={Forest:[0x9fb0b8,0xffffff,0xffffff,0x2b4a2e,1],Desert:[0xd9b98a,0xffd9a8,0xd9a760,0,1],Snow:[0xdfe8f0,0xdfefff,0xf4f8ff,0x9fb8b0,1],Night:[0x101828,0x26344f,0x56627a,0x14261a,.25]}; // fog, sky, ground, leaves, sun
+const DIFF={Easy:.7,Normal:1,Hard:1.4};
+if(!MAPS[cfg.map])cfg.map="Forest";if(!DIFF[cfg.diff])cfg.diff="Normal";
+function setMap(){
+  const[fog,sk,gr,lf,li]=MAPS[cfg.map];
+  scene.background.set(fog);scene.fog.color.set(fog);dome.material.color.set(sk);
+  groundMat.map=cfg.map=="Forest"||cfg.map=="Night"?groundTex:null;groundMat.color.set(gr);groundMat.needsUpdate=true;
+  leaf.visible=!!lf;if(lf)leaf.color.set(lf);sun.intensity=li;
+}
+const myShield=new T.Group();camera.add(myShield);myShield.position.set(-.3,-.35,-.55);
+add(cyl(.26,.26,.04),wood,0,0,0,myShield).rotation.x=Math.PI/2;add(ball(.07),iron,0,0,-.03,myShield);
+const WEAPONS={"Sword+Shield":{dmg:.85,from:.2,to:.89},Sword:{dmg:1,from:.2,to:.89},Axe:{dmg:1.35,from:.45,to:.75},Spear:{dmg:.8,from:.5,to:1.35}}; // damage, hit zone along the weapon
 function equip(){
   while(mine.children.length)mine.remove(mine.children[0]);
-  if(cfg.weapon=="Sword"){const sw=sword();while(sw.children.length)mine.add(sw.children[0]);return}
+  myShield.visible=cfg.weapon=="Sword+Shield";
+  if(cfg.weapon.startsWith("Sword")){const sw=sword();while(sw.children.length)mine.add(sw.children[0]);return}
   if(cfg.weapon=="Axe"){
     add(box(.035,.035,.8),wood,0,0,-.3,mine);
     add(box(.24,.035,.18),iron,.09,0,-.62,mine);
@@ -238,7 +263,11 @@ let digit=0,netShown="";
 if(!/^\d{4}$/.test(cfg.code))cfg.code=String(Math.floor(rnd(1000,10000)));
 const setting=([k,n,v])=>({name:n,value:()=>cfg[k],use(){cfg[k]=v[(v.indexOf(cfg[k])+1)%v.length];save("cfg",JSON.stringify(cfg));if(k=="weapon"){equip();hasLast=false}}});
 const online=isHost=>{$("room").value=cfg.code;save("cfg",JSON.stringify(cfg));start(isHost)};
+const cycle=(k,o)=>{const a=Object.keys(o);cfg[k]=a[(a.indexOf(cfg[k])+1)%a.length];save("cfg",JSON.stringify(cfg))};
 const ROWS=[
+  {name:"Map",value:()=>cfg.map,use(){if(!guest){cycle("map",MAPS);setMap()}}},
+  {name:"Difficulty",value:()=>cfg.diff,use(){if(!guest){cycle("diff",DIFF);lobby=true;reset()}}},
+  {name:"Start / Lobby",value:()=>lobby?"START":"To lobby",use(){if(guest)return;lobby=!lobby;reset();if(!lobby)toggleMenu()}},
   {name:"Class (restarts)",value:()=>cls[0],use(){
     const open=CLASSES.filter(c=>kills>=c[1]);cls=open[(open.indexOf(cls)+1)%open.length];menu();
     if(guest)hp=cls[2];else reset();
@@ -254,11 +283,11 @@ const ROWS=[
 ];
 function drawMenu(){
   const c=setC.getContext("2d");c.clearRect(0,0,640,760);c.fillStyle="#000d";c.fillRect(0,0,640,760);
-  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Menu  (version 7)",30,55);
+  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Lobby  (version 8)",30,55);
   c.font="28px Georgia";
   ROWS.forEach((r,i)=>{
-    const y=105+i*46;
-    if(i==row){c.fillStyle="#6b5434";c.fillRect(15,y-32,610,44)}
+    const y=105+i*38;
+    if(i==row){c.fillStyle="#6b5434";c.fillRect(15,y-28,610,36)}
     c.fillStyle="#fff";c.fillText(r.name,30,y);c.fillText(String(r.value()),420,y);
   });
   c.font="22px Georgia";c.fillStyle="#ffc040";
@@ -279,7 +308,8 @@ function toggleMenu(){
 function step(d){row=(row+d+ROWS.length)%ROWS.length;drawMenu()}
 function side(d){if(ROWS[row].name=="Room code"){digit=(digit+d+4)%4;drawMenu()}}
 function pick(){ROWS[row].use();if(panel.visible)drawMenu()}
-equip();
+equip();setMap();
+renderer.xr.addEventListener("sessionstart",()=>setTimeout(()=>{if(lobby&&!panel.visible)toggleMenu()},800));
 function menuInput(dt){
   let b=false,x=0;
   for(const h of hands){
@@ -362,19 +392,23 @@ function fight(dt){
   last.copy(tip);hasLast=true;
   const radius=Math.max(5,18-time*.08);ring.scale.set(radius,1,radius);
   if(hp>0&&Math.hypot(head.x,head.z)>radius)hp-=12*dt;
-  const hitBy=f=>hp>0&&speed>1.8&&pts.find(q=>Math.hypot(q.x-f.g.position.x,q.z-f.g.position.z)<.28&&q.y<1.85&&q.y>.2);
+  const hitBy=f=>hp>0&&speed>1.8&&pts.find(q=>Math.hypot(q.x-f.g.position.x,q.z-f.g.position.z)<.28*f.g.scale.x&&q.y<1.85*f.g.scale.x&&q.y>.2);
   for(const f of foes){
     f.t+=dt;f.cool=(f.cool||0)-dt;f.guard-=dt;
     if(f.state=="dead"){fall(f);continue}
+    if(hp>0&&clashes(f)){
+      clang(theirs,"CLASH");buzz(1,100);riposte=time+3;f.cool=.3;
+      if(guest)host.send({type:"clash",id:f.id});stagger(f);
+    }
     const p=f.g.position,hit=f.cool<0&&hitBy(f);
     if(hit){
       const at=f.g.worldToLocal(hit.clone()); // where on the body the blade landed
       const armor=at.y>1.69||(at.y>.95&&at.y<1.5); // helmet and body armor
       if(armor){f.cool=.4;clang(hit,"ARMOR");buzz(.3,40);pose(f,dt);continue}
-      const dmg=Math.min(35,speed*7)*(hit.y>1.52?2:1)*cls[3]*w.dmg;
+      const dmg=Math.min(35,speed*7)*(at.y>1.52?2:1)*cls[3]*w.dmg*(cfg.weapon=="Sword"&&riposte>time?2:1);
       buzz(.8,80);
-      if(guest){host.send({type:"hit",id:f.id,dmg});f.cool=.4}
-      else{sparks(hit);sound(140,.2,"sawtooth",.4);strikeFoe(f,dmg,"host");continue}
+      if(guest){host.send({type:"hit",id:f.id,dmg,wpn:cfg.weapon});f.cool=.4}
+      else{sparks(hit);sound(140,.2,"sawtooth",.4);strikeFoe(f,dmg,"host",cfg.weapon);continue}
     }
     if(!guest){
       // chase whichever standing player is closest
@@ -386,17 +420,19 @@ function fight(dt){
       if(f.state=="walk"){
         if(d>1.2){p.x+=dx*1.3*dt;p.z+=dz*1.3*dt}else{f.state="windup";f.t=0}
       }else if(f.state=="windup"){
-        if(f.t>Math.max(.35,(1-.1*players())*(.8-.4*skill()))){f.state="strike";f.t=0}
+        if(f.t>Math.max(.35,(1-.1*players())*(.8-.4*skill())/DIFF[cfg.diff])){f.state="strike";f.t=0}
       }else if(f.state=="strike"){
         if(f.t>.2){
-          if(d<1.5){if(who=="host")attacked(dx,dz);else conns.forEach(c=>{if(c.peer==who)c.send({type:"strike",dx,dz})})}
+          const m=DIFF[cfg.diff]*(f.boss?1.25+.25*f.boss:1);
+          if(d<1.5){if(who=="host")attacked(dx,dz,m);else conns.forEach(c=>{if(c.peer==who)c.send({type:"strike",dx,dz,m})})}
           f.state="rest";f.t=0;
         }
       }else if(f.t>.6-.35*skill()){f.state="walk";f.t=0}
     }
     pose(f,dt);
   }
-  if(guest)return;
+  if(guest||lobby)return;
+  if(left>=nextBoss&&!foes.some(f=>f.boss&&f.state!="dead")){spawn(undefined,nextBoss/10|0);nextBoss+=10;sound(70,1,"sawtooth",.5)}
   spawnIn-=dt;
   if(spawnIn<0&&foes.filter(f=>f.state!="dead").length<1+players()){spawn();spawnIn=4/players()}
   if(hp<=0&&Object.values(mates).every(m=>m.down))over="Fallen after "+left+" defeated.";
@@ -424,14 +460,14 @@ renderer.setAnimationLoop(()=>{
     sendIn=.07;
     if(guest){if(host&&host.open)host.send(mePacket())}
     else if(conns.length){
-      const w={type:"world",left,over,time,mates:[mePacket(),...Object.entries(mates).map(([id,m])=>({id,h:m.g.position.toArray(),s:m.sw.position.toArray(),q:m.sw.quaternion.toArray(),down:m.down}))],foes:foes.map(f=>[f.id,f.g.position.x,f.g.position.z,f.g.rotation.y,f.state,f.t,f.walk,f.guard])};
+      const w={type:"world",left,over,time,mates:[mePacket(),...Object.entries(mates).map(([id,m])=>({id,h:m.g.position.toArray(),s:m.sw.position.toArray(),q:m.sw.quaternion.toArray(),down:m.down}))],foes:foes.map(f=>[f.id,f.g.position.x,f.g.position.z,f.g.rotation.y,f.state,f.t,f.walk,f.guard,f.boss])};w.map=cfg.map;w.lobby=lobby;
       conns.forEach(c=>{if(c.open)c.send(w)});
     }
   }
   // death falls and sparks keep playing after the match ends
   if(over)foes.forEach(f=>{if(f.state=="dead"){f.t+=dt;const u=Math.min(1,f.t/.9);f.body.rotation.x=-Math.PI/2*u*u;f.body.position.y=.18*u}});
   bits=bits.filter(b=>{b.life-=dt;b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);if(b.life>0)return true;scene.remove(b.m);return false});
-  write(oops?"v7"+oops.slice(0,28)+"\n"+oops.slice(28,60):over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):"v7  "+cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nDefeated: "+left+"  Players: "+players()+"  Kills: "+kills);
+  write(oops?"v8"+oops.slice(0,28)+"\n"+oops.slice(28,60):over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):lobby?"Lobby: hold B, pick map and\ndifficulty, then START":(foes.some(f=>f.boss&&f.state!="dead")?"BOSS  ":"")+cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nDefeated: "+left+"  Players: "+players()+"  Kills: "+kills);
   flames.forEach((f,i)=>f.scale.y=1+Math.sin(clock.elapsedTime*11+i)*.25);
   renderer.render(scene,camera);
 });
