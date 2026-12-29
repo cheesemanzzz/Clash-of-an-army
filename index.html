@@ -254,7 +254,7 @@ function drawMenu(){
   netShown=$("net").textContent;
   c.fillText(next?"Next class: "+next[0]+" at "+next[1]+" kills":"All classes unlocked",30,670);
   c.fillText(netShown,30,702,580);
-  c.fillStyle="#bbb";c.fillText("Stick: choose (left/right: code digit)  Trigger: change",30,740,580);
+  c.fillStyle="#bbb";c.fillText("Click stick: left up, right down   Trigger: change",30,740,580);
   setT.needsUpdate=true;
 }
 function toggleMenu(){
@@ -269,17 +269,21 @@ function side(d){if(ROWS[row].name=="Room code"){digit=(digit+d+4)%4;drawMenu()}
 function pick(){ROWS[row].use();if(panel.visible)drawMenu()}
 equip();
 function menuInput(dt){
-  let b=false,x=0,y=0;
+  let b=false,x=0;
   for(const h of hands){
     if(!h.pad)continue;
     if(h.side=="right"&&h.pad.buttons[5]&&h.pad.buttons[5].pressed)b=true;
+    // click a joystick to scroll: left goes up, right goes down
+    const click=!!(h.pad.buttons[3]&&h.pad.buttons[3].pressed);
+    if(click&&!h.clicked&&panel.visible)step(h.side=="left"?-1:1);
+    h.clicked=click;
     const ax=h.pad.axes[2]||0;if(Math.abs(ax)>Math.abs(x))x=ax;
-    const ay=h.pad.axes[3]||0;if(Math.abs(ay)>Math.abs(y))y=ay;
   }
   if(!b){bTime=0;bDone=false}
   else if(!bDone&&(bTime+=dt)>.6){bDone=true;toggleMenu()}
-  if(Math.max(Math.abs(x),Math.abs(y))<.3)stickDone=false;
-  else if(panel.visible&&!stickDone&&Math.max(Math.abs(x),Math.abs(y))>.7){stickDone=true;if(Math.abs(y)>Math.abs(x))step(Math.sign(y));else side(Math.sign(x))}
+  // pushing a stick left or right picks the room code digit
+  if(Math.abs(x)<.3)stickDone=false;
+  else if(panel.visible&&!stickDone&&Math.abs(x)>.7){stickDone=true;side(Math.sign(x))}
   if(panel.visible&&netShown!=$("net").textContent)drawMenu();
 }
 
