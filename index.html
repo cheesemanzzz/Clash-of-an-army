@@ -9,7 +9,7 @@ body{margin:0;overflow:hidden;background:#111;font:18px Georgia,serif}
 button{font:inherit;padding:8px 16px}
 </style></head><body>
 <div id="bar"><div>Class <select id="cls"></select> Room <input id="room" size="8" placeholder="code">
-<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div><div><b>Version 12: full bodies</b></div>
+<button id="host">Host</button> <button id="join">Join</button></div><div id="net">Solo</div><div><b>Version 13: black screen fix</b></div>
 <button id="vr" disabled>Checking VR…</button>
 <div>VR: hold grips and swing arms to run, hold B for settings. Desktop: WASD, Q/E turn, click swing, Space block, R restart.</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -136,7 +136,7 @@ function figure(own){
 }
 function span(m,a,b){const d=b.clone().sub(a),l=d.length()||.01;m.position.copy(a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(UP,d.divideScalar(l));m.scale.set(1,l,1)}
 // d = head and hand positions in the world; the body is worked out from them
-function pose(o,d){
+function bodyPose(o,d){
   const h=V().fromArray(d.h),hq=new T.Quaternion().fromArray(d.hq),fw=V().set(0,0,-1).applyQuaternion(hq),yaw=Math.atan2(-fw.x,-fw.z);
   const moved=o.last?Math.hypot(h.x-o.last.x,h.z-o.last.z):0;o.last=h.clone();
   const step=moved<.6?moved:0;o.phase+=step*4.5;o.amp+=(Math.min(1,step/.06)-o.amp)*.25;
@@ -163,7 +163,7 @@ function myPose(){
 }
 function avatar(){const o=figure(false),sw=sword();scene.add(sw);return Object.assign(o,{sw,down:false})}
 function drop(id){const m=mates[id];if(m){scene.remove(m.g,m.sw);delete mates[id]}}
-function place(id,d){const m=mates[id]||(mates[id]=avatar());m.d=d;pose(m,d);m.sw.position.fromArray(d.s);m.sw.quaternion.fromArray(d.q);m.down=d.down;if(d.say&&d.say.n!=(m.n||0)){m.n=d.say.n;m.say=d.say;if(lobby)popup(m.g.position.clone().add(V().set(0,.35,0)),SAYS[d.say.i],"#ffffff")}}
+function place(id,d){const m=mates[id]||(mates[id]=avatar());m.d=d;bodyPose(m,d);m.sw.position.fromArray(d.s);m.sw.quaternion.fromArray(d.q);m.down=d.down;if(d.say&&d.say.n!=(m.n||0)){m.n=d.say.n;m.say=d.say;if(lobby)popup(m.g.position.clone().add(V().set(0,.35,0)),SAYS[d.say.i],"#ffffff")}}
 function mePacket(){const h=V(),p=V(),q=new T.Quaternion();camera.getWorldPosition(h);mine.getWorldPosition(p);mine.getWorldQuaternion(q);return{...myPose(),type:"me",id:myId,s:p.toArray(),q:q.toArray(),down:hp<=0,say:said}}
 const code=()=>"clash-army-"+$("room").value.trim().toLowerCase();
 function start(isHost){
@@ -337,7 +337,7 @@ const ROWS=[
 ];
 function drawMenu(){
   const c=setC.getContext("2d");c.clearRect(0,0,640,760);c.fillStyle="#000d";c.fillRect(0,0,640,760);
-  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Lobby  (version 12)",30,55);
+  c.textAlign="left";c.font="40px Georgia";c.fillStyle="#ffc040";c.fillText("Lobby  (version 13)",30,55);
   c.font="28px Georgia";
   ROWS.forEach((r,i)=>{
     const y=105+i*38;
@@ -575,7 +575,7 @@ renderer.setAnimationLoop(()=>{
   }
   if(renderer.xr.isPresenting)menuInput(dt);
   if(!me)me=figure(true);
-  me.g.visible=renderer.xr.isPresenting;if(me.g.visible)pose(me,myPose());
+  me.g.visible=renderer.xr.isPresenting;if(me.g.visible)bodyPose(me,myPose());
   hub.visible=lobby;world.forEach(o=>o.visible=!lobby);
   if(lobby){ // keep the player inside the hall
     camera.getWorldPosition(head);
@@ -599,7 +599,7 @@ renderer.setAnimationLoop(()=>{
   // death falls and sparks keep playing after the match ends
   if(over)foes.forEach(f=>{if(f.state=="dead"){f.t+=dt;const u=Math.min(1,f.t/.9);f.body.rotation.x=-Math.PI/2*u*u;f.body.position.y=.18*u}});
   bits=bits.filter(b=>{b.life-=dt;b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);if(b.life>0)return true;scene.remove(b.m);return false});
-  write(oops?"v12"+oops.slice(0,28)+"\n"+oops.slice(28,60):over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):lobby?"Hub: grab a weapon, then\nhold B and choose START":(foes.some(f=>f.boss&&f.state!="dead")?"BOSS  ":"")+cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nDefeated: "+left+"  Players: "+players()+"  Kills: "+kills);
+  write(oops?"v13"+oops.slice(0,28)+"\n"+oops.slice(28,60):over?over+(guest?"\nHost can restart":"\nPull trigger (or R) to restart"):lobby?"Hub: grab a weapon, then\nhold B and choose START":(foes.some(f=>f.boss&&f.state!="dead")?"BOSS  ":"")+cls[0]+"  Health "+Math.max(0,Math.ceil(hp))+"\nDefeated: "+left+"  Players: "+players()+"  Kills: "+kills);
   flames.forEach((f,i)=>f.scale.y=1+Math.sin(clock.elapsedTime*11+i)*.25);
   renderer.render(scene,camera);
 });
